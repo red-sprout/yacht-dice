@@ -64,6 +64,24 @@ Keep checkpoints under `artifacts/`. The MLX opponent requires a checkpoint and
 the optional dependencies on the Mac. Dell runs the terminal game and baseline
 opponents locally.
 
+### Continue a training run
+
+To train an existing model for four more hours, use its weights for the first
+start and a new state file for this run. Repeat the same command after an
+interruption. It resumes from the most recent saved epoch, including the
+optimizer and batch shuffle state, and counts only time spent in the training
+loop toward the four hours.
+
+```sh
+caffeinate -i uv run --no-sync python -m yacht_dice.train_mlx --seconds 14400 --seed 100 \
+  --init-weights artifacts/last-reroll-v1.safetensors \
+  --state artifacts/last-reroll-4h-state.safetensors \
+  --output artifacts/last-reroll-4h.safetensors
+```
+
+The trainer saves progress roughly every minute. Evaluate the final checkpoint
+alongside the starting weights to measure the effect of the additional training.
+
 ## Compare opponents
 
 The heuristic scores the current roll and keeps dice using fixed rules. The
