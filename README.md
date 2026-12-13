@@ -1,6 +1,35 @@
 # yacht-dice
 
-Exploring and benchmarking decision-making algorithms for Yacht Dice.
+Play a 12-turn Yacht Dice score challenge or compare your score with a computer opponent.
+
+See the [first release scope and rules](docs/v1-rules.md) for scoring and turn rules.
+
+## Play in the terminal
+
+From the repository root, install the base environment and start a solo game.
+
+```sh
+uv sync --locked --managed-python
+uv run --no-sync python -m yacht_dice
+```
+
+Press Enter to start. Enter a scorecard number to record that slot, or enter
+`r 1 3` to reroll dice at positions 1 and 3. Each open slot shows its score and
+any bonus it would earn on the current roll. The final scorecard appears after
+the 12th turn.
+
+The solo game and both baseline opponents run on MacBook and Dell Ubuntu with
+the base environment. Use `--seed` to repeat a game with the same moves.
+
+```sh
+uv run --no-sync python -m yacht_dice --seed 86 --opponent heuristic
+uv run --no-sync python -m yacht_dice --seed 86 --opponent expected
+```
+
+The computer fills its own scorecard from the same initial seed. The higher
+total wins and equal totals draw. Each game records one unused category per
+turn, with up to two rerolls. An upper section total of at least 63 earns a
+35-point bonus.
 
 ## Development
 
@@ -19,17 +48,42 @@ doesn't have uv on its path. Install from the same checkout and lockfile.
 
 ## Train on Apple silicon
 
-Install the optional MLX dependencies on the MacBook. The trainer uses the GPU
-to learn which dice to keep when the score category is already chosen and one
-reroll remains. Validation holds out entire dice rolls and reports how many
-points the chosen action loses on average against the exact expected score.
+On an Apple silicon Mac, install the optional MLX dependencies and train on
+the GPU. The trainer learns which dice to keep when the target category is
+already chosen and one reroll remains. It holds out entire rolls for validation
+and reports the average expected points lost against the exact best hold.
 
 ```sh
 uv sync --locked --managed-python --extra train-mlx
-uv run --no-sync python -m yacht_dice.train_mlx --epochs 2
-uv run --no-sync python -m yacht_dice.train_mlx --output artifacts/last-reroll.safetensors
+uv run --no-sync python -m yacht_dice.train_mlx --epochs 40 --seed 100 --output artifacts/last-reroll-v1.safetensors
+uv run --no-sync python -m yacht_dice --seed 86 --opponent mlx --checkpoint artifacts/last-reroll-v1.safetensors
 ```
 
-The first run checks the training environment. The second uses the default 40
-epochs and saves model weights. Each run prints its seed, validation score, and
-training duration as JSON. Keep checkpoints under `artifacts/`.
+The trainer prints its seed, validation metrics, and training duration as JSON.
+Keep checkpoints under `artifacts/`. The MLX opponent requires a checkpoint and
+the optional dependencies on the Mac. Dell runs the terminal game and baseline
+opponents locally.
+
+## Compare opponents
+
+The heuristic scores the current roll and keeps dice using fixed rules. The
+expected-score opponent enumerates possible holds and calculates the expected
+points from one reroll, including the chance of earning the upper bonus. It uses
+that calculation at both reroll opportunities and chooses the recorded category
+by its immediate points and bonus. The MLX opponent uses the expected-score
+policy for the first reroll, the target category, and the recorded category. The
+model chooses the hold only at the last reroll, once the target has been chosen.
+
+```sh
+uv run --no-sync python -m yacht_dice.evaluate --games 256
+uv run --no-sync python -m yacht_dice.evaluate --games 256 --checkpoint artifacts/last-reroll-v1.safetensors
+```
+
+The second command runs on the Mac after training. Pass `--checkpoint` again
+with a different filename to compare an earlier model in the same run. Each
+policy plays seeds `700001` through `700256` with the commands above. Training
+uses individual roll outcomes and does not use these game seeds. The JSON report
+includes mean scores, paired wins, losses and draws, win rates, checkpoint
+hashes, and mean decision time. Win rates count only wins in the numerator and
+include draws in the denominator. Decision timing excludes game updates, model
+loading, and one warm-up game per policy.

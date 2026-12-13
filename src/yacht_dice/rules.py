@@ -33,8 +33,8 @@ def category_scores(counts: tuple[int, ...]) -> tuple[int, ...]:
         *face_scores,
         total,
         next((4 * face for face, count in enumerate(counts, 1) if count >= 4), 0),
-        total if 2 in counts and 3 in counts else 0,
-        30 if counts[:5] == (1, 1, 1, 1, 1) else 0,
-        30 if counts[1:] == (1, 1, 1, 1, 1) else 0,
+        total if (2 in counts and 3 in counts) or 5 in counts else 0,
+        15 if any(all(counts[start : start + 4]) for start in range(3)) else 0,
+        30 if all(counts[:5]) or all(counts[1:]) else 0,
         50 if 5 in counts else 0,
     )

@@ -1,9 +1,6 @@
 import argparse
 import json
 import time
-from functools import cache
-from itertools import combinations_with_replacement, product
-from math import factorial, prod
 from pathlib import Path
 
 import mlx.core as mx
@@ -11,31 +8,15 @@ import mlx.nn as nn
 import mlx.optimizers as optim
 import numpy as np
 
-from yacht_dice.rules import Category, category_scores
-
-MAX_SCORE = 50
-FACES = range(6)
-
-
-@cache
-def roll_outcomes(dice: int) -> tuple[tuple[tuple[int, ...], int], ...]:
-    outcomes = []
-    for roll in combinations_with_replacement(FACES, dice):
-        counts = tuple(roll.count(face) for face in FACES)
-        weight = factorial(dice) // prod(factorial(count) for count in counts)
-        outcomes.append((counts, weight))
-    return tuple(outcomes)
-
-
-@cache
-def expected_scores(held: tuple[int, ...]) -> tuple[float, ...]:
-    rerolled = 5 - sum(held)
-    sums = [0] * len(Category)
-    for rolled, weight in roll_outcomes(rerolled):
-        final_roll = tuple(a + b for a, b in zip(held, rolled))
-        for index, score in enumerate(category_scores(final_roll)):
-            sums[index] += score * weight
-    return tuple(total / 6**rerolled for total in sums)
+from yacht_dice.expectations import (
+    MAX_SCORE,
+    expected_scores,
+    hold_features,
+    possible_holds,
+    roll_outcomes,
+)
+from yacht_dice.mlx_policy import build_model
+from yacht_dice.rules import Category
 
 
 def training_data():
@@ -49,13 +30,10 @@ def training_data():
         validating = index in validation_rolls
         features = val_features if validating else train_features
         labels = val_labels if validating else train_labels
-        holds = list(product(*(range(count + 1) for count in roll)))
+        holds = list(possible_holds(roll))
         for category in Category:
-            category_vector = [float(option == category) for option in Category]
             for hold in holds:
-                features.append(
-                    [count / 5 for count in (*roll, *hold)] + category_vector
-                )
+                features.append(hold_features(roll, hold, category))
                 labels.append(expected_scores(hold)[category] / MAX_SCORE)
             if validating:
                 decision_offsets.append(len(labels))
@@ -103,13 +81,7 @@ def main() -> None:
     if args.batch_size > len(x):
         parser.error(f"batch size must be at most {len(x)}")
 
-    model = nn.Sequential(
-        nn.Linear(12 + len(Category), 128),
-        nn.ReLU(),
-        nn.Linear(128, 128),
-        nn.ReLU(),
-        nn.Linear(128, 1),
-    )
+    model = build_model()
     optimizer = optim.Adam(learning_rate=0.002, bias_correction=True)
     optimizer.init(model.trainable_parameters())
 
