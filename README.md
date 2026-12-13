@@ -79,8 +79,14 @@ caffeinate -i uv run --no-sync python -m yacht_dice.train_mlx --seconds 14400 --
   --output artifacts/last-reroll-4h.safetensors
 ```
 
-The trainer saves progress roughly every minute. Evaluate the final checkpoint
-alongside the starting weights to measure the effect of the additional training.
+The trainer saves progress roughly every minute. Compare the final checkpoint
+with the starting weights on the fixed evaluation games.
+
+```sh
+uv run --no-sync python -m yacht_dice.evaluate --games 256 \
+  --checkpoint artifacts/last-reroll-v1.safetensors \
+  --checkpoint artifacts/last-reroll-4h.safetensors
+```
 
 ## Compare opponents
 

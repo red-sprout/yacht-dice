@@ -33,6 +33,10 @@
 
 새 가중치는 기대 점수 기반 상대에 76승, 61패, 119무를 기록했습니다. 평균은 1.87점 높았고 결정 시간은 약 3.6배였습니다. 전체 턴을 학습할지는 추가 비교 결과를 보고 정합니다.
 
-40에폭 비교 실험에서 학습 루프는 약 0.24초 걸렸습니다. 2026년 12월 14일 02시 31분 KST에 같은 모델에서 4시간 추가 학습을 시작했습니다. 이전 가중치와 결과는 별도 파일로 보존합니다.
+## 4시간 추가 학습
 
-추가 학습 로그는 `artifacts/last-reroll-4h-training.jsonl`, 실행 정보는 `artifacts/last-reroll-4h-process.json`에 있습니다. 프로세스가 살아 있으면 기존 실행을 계속 확인합니다. 중단됐으면 README의 재개 명령으로 `artifacts/last-reroll-4h-state.safetensors`에서 이어갑니다. 14,400초에 도달하면 최종 체크포인트를 저장하고, 자동으로 시작 가중치와 최종 가중치를 같은 256개 시드에서 비교해 `artifacts/last-reroll-4h-evaluation.json`을 만듭니다.
+2026년 12월 14일 02시 31분부터 06시 31분까지 Apple M5 GPU에서 `last-reroll-v1.safetensors`를 이어서 학습했습니다. 학습 루프에서 14,400.0012초 동안 2,457,543에폭을 완료했습니다. 기존 40에폭 비교 실험의 가중치와 결과는 그대로 보관합니다.
+
+같은 시드 256개에서 시작 가중치는 평균 160.01점, 최종 가중치는 평균 155.12점을 기록했습니다. 추가 학습 모델은 시작 모델과 비교해 64승, 113패, 79무였습니다. 별도로 보관한 검증 굴림에서도 최적 보관 대비 평균 손실이 0.1181점에서 0.2415점으로 늘었습니다. README의 첫 플레이 예제는 평균 점수가 더 높았던 시작 가중치를 사용합니다.
+
+최종 가중치 `artifacts/last-reroll-4h.safetensors`로 시드 `86`의 터미널 대전을 끝까지 실행했습니다. 자세한 결과는 `artifacts/last-reroll-4h-evaluation.json`, 학습 로그는 `artifacts/last-reroll-4h-training.jsonl`, 대전 출력은 `artifacts/last-reroll-4h-game.txt`에 있습니다. 실행 정보는 `artifacts/last-reroll-4h-process.json`, 재개용 모델과 옵티마이저 상태는 `artifacts/last-reroll-4h-state.safetensors`에 보관합니다. 이 기록이 있으면 같은 4시간 실험을 다시 시작할 필요가 없습니다.
