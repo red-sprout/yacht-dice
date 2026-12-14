@@ -15,7 +15,8 @@ from yacht_dice.imitation_features import FEATURE_COUNT, decision_features
 from yacht_dice.rules import Category
 from yacht_dice.train_imitation import MODEL_SCHEMA, build_model, read_split
 
-FINAL_SEEDS = range(1_600_001, 1_608_193)
+FIRST_128_VS_512_SEED = 1_600_001
+FINAL_GAMES = 8_192
 GAMES_PER_BATCH = 256
 BUDGET_FIELDS = (
     "fixed_steps",
@@ -73,24 +74,32 @@ def _rollout_batch(model, tapes) -> list[int]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Compare equally budgeted 128 and 512 DP imitators."
+        description="Compare equally budgeted DP imitators on nested training sets."
     )
     for name in ("small-dataset", "large-dataset", "small-run", "large-run"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument(
+        "--first-seed", type=int, help="First game seed in the evaluation."
+    )
     args = parser.parse_args()
     started = perf_counter()
     small_data, small_training = read_run(args.small_dataset, args.small_run)
     large_data, large_training = read_run(args.large_dataset, args.large_run)
     if any(small_training[field] != large_training[field] for field in BUDGET_FIELDS):
         parser.error("Training budgets and model schemas must match.")
-    if (small_training["train_scorecards"], large_training["train_scorecards"]) != (
-        128,
-        512,
-    ):
-        parser.error("This comparison requires 128 and 512 training scorecards.")
+    small_count = small_training["train_scorecards"]
+    large_count = large_training["train_scorecards"]
+    if small_count >= large_count:
+        parser.error("The large training set must contain more scorecards.")
+    first_seed = args.first_seed
+    if first_seed is None:
+        if (small_count, large_count) != (128, 512):
+            parser.error("--first-seed is required for a new comparison.")
+        first_seed = FIRST_128_VS_512_SEED
+    seeds = range(first_seed, first_seed + FINAL_GAMES)
     small_cards = small_data["splits"]["train"]["scorecards"]
     if large_data["splits"]["train"]["scorecards"][: len(small_cards)] != small_cards:
-        parser.error("The 512-card training set must extend the 128-card training set.")
+        parser.error("The large training set must extend the small training set.")
     for name in ("validation", "test"):
         if small_data["splits"][name]["sha256"] != large_data["splits"][name]["sha256"]:
             parser.error(f"The held-out {name} split must match.")
@@ -111,8 +120,8 @@ def main() -> None:
     mx.set_default_device(mx.gpu)
     validation = read_split(args.small_dataset, small_data, "validation")
     test = read_split(args.small_dataset, small_data, "test")
-    tapes = tuple(dice_tape(seed) for seed in FINAL_SEEDS)
-    scores = [{"seed": seed} for seed in FINAL_SEEDS]
+    tapes = tuple(dice_tape(seed) for seed in seeds)
+    scores = [{"seed": seed} for seed in seeds]
     for row, tape in zip(scores, tapes, strict=True):
         game = TapeGame(tape)
         play_agent(game, expected_move)
@@ -120,8 +129,8 @@ def main() -> None:
 
     results = {}
     for count, training, path in (
-        (128, small_training, args.small_run),
-        (512, large_training, args.large_run),
+        (small_count, small_training, args.small_run),
+        (large_count, large_training, args.large_run),
     ):
         runs = []
         for run in training["runs"]:
@@ -163,20 +172,22 @@ def main() -> None:
         results[str(count)] = runs
 
     for row in scores:
-        for count in (128, 512):
+        for count in (small_count, large_count):
             row[str(count)] = mean(
                 row[f"{count}_{run['seed']}"] for run in results[str(count)]
             )
     print(
         json.dumps(
             {
-                "first_seed": FINAL_SEEDS.start,
-                "last_seed": FINAL_SEEDS.stop - 1,
+                "first_seed": seeds.start,
+                "last_seed": seeds.stop - 1,
                 "steps_per_seed": updates,
                 "row_exposures_per_seed": exposures,
                 "runs": results,
                 "mean_expected_score": mean(row["expected"] for row in scores),
-                "coverage_comparison": paired_summary(scores, "128", "512"),
+                "coverage_comparison": paired_summary(
+                    scores, str(small_count), str(large_count)
+                ),
                 "wall_seconds": perf_counter() - started,
                 "scores_by_seed": scores,
             },
