@@ -3,62 +3,119 @@
 Play a 12-turn Yacht Dice score challenge or compare your score with a computer opponent.
 
 See the [first release scope and rules](docs/v1-rules.md) for scoring and turn rules.
-The [web mockup and AI monitoring plan](docs/web-mockup.md) covers the proposed React screens.
+The [web game and AI monitoring document](docs/web-mockup.md) covers the React screens and the Kotlin server.
 
-## Web mockup
+## Web game
 
-The React mockup in `web-mockup/` shows the game screens and the AI monitoring
-screens. Its AI seats play scripted example moves, not the trained policies,
-and match history stays in the browser's local storage.
+The web game has two parts. The Kotlin Spring Boot server in `server/` owns the
+rules: turns, dice, legal moves, scores, the upper bonus, rankings and the match
+history. The React app in `web-mockup/` shows the state the server returns and
+sends the player's choices back. AI seats are played by the average DP, ported
+from `FullGameDP` in `src/yacht_dice/recording_dp.py`. It is the only AI that
+is connected so far.
 
-It needs Node.js 20 or later. CI uses Node 24. Run every command from the
-repository root.
+You need Java 21 for the server and Node.js 18 or later for the web app. Vite 6
+accepts Node 18, 20 and 22 or later. CI uses Java 21 (Temurin) and Node 24. Run
+every command from the repository root.
 
-Install the packages once.
+On a MacBook, install them with Homebrew if they are missing.
+
+```sh
+brew install openjdk@21 node
+```
+
+On the Dell Ubuntu server, install them with apt.
+
+```sh
+sudo apt install openjdk-21-jdk nodejs npm
+```
+
+The first Gradle run downloads Gradle and the server's libraries.
+
+### Run
+
+Start the game server. It builds the DP tables in about a second, then listens
+on <http://127.0.0.1:8080>. Finished matches are appended to
+`server/data/matches.jsonl`. Stop it with Ctrl+C.
+
+```sh
+server/gradlew -p server bootRun
+```
+
+In a second terminal, install the web packages once and start the web app.
 
 ```sh
 npm --prefix web-mockup ci
-```
-
-Start the dev server, then open the address it prints in a browser. That is
-<http://127.0.0.1:4173> unless the port is busy, in which case it picks the
-next free port. Stop the server with Ctrl+C.
-
-```sh
 npm --prefix web-mockup run dev -- --port 4173
 ```
 
-To replay the same dice, add a seed to the address, for example
-<http://127.0.0.1:4173/?seed=2301>. The first new game uses seed 2301, the next
-uses 2302, and so on. The seed in use appears under the game title. Add
-`&ai-delay=40` to wait 40 ms between AI moves instead of 450 ms.
+Open the address the web app prints, <http://127.0.0.1:4173> unless the port
+is busy. The web app forwards `/api` to the server at port 8080. Set `YACHT_API`
+before starting it to use another server address.
 
-Check the game rules with fixed seeds, then build the static site into
-`web-mockup/dist/`. CI runs both on every push.
+On the Dell, both servers listen only on 127.0.0.1. To play from a laptop,
+forward the web port over SSH and open <http://127.0.0.1:4173> on the laptop.
 
 ```sh
-npm --prefix web-mockup run check
+ssh -L 4173:127.0.0.1:4173 dell
+```
+
+To replay the same dice, add a seed to the address, for example
+<http://127.0.0.1:4173/?seed=2302>. The first new game uses seed 2302, the next
+uses 2303, and so on. Every seat in a game reads the same dice tape, so each
+player starts each turn from the same first roll. Add `&ai-delay=40` to wait
+40 ms between AI moves instead of 450 ms.
+
+### Check
+
+Run the server tests, then build the web app into `web-mockup/dist/`. CI runs
+both on every push.
+
+```sh
+server/gradlew -p server test
 npm --prefix web-mockup run build
 ```
 
-To open the built site instead of the dev server, run the preview server and
-open the address it prints, which also starts at port 4173.
+The server tests compare the Kotlin DP with reference values exported from the
+Python DP, replay the 8,192 published evaluation seeds, check the rules on the
+domain model, and play a full human and average DP game through the HTTP API.
+
+To serve the built web app instead of the dev server, run the preview server.
+It forwards `/api` the same way and also starts at port 4173.
 
 ```sh
 npm --prefix web-mockup run preview
 ```
 
-The screenshots in `docs/figures/web-mockup-*.png` are not regenerated in CI.
-To redraw them, keep the dev server running and run the capture script in a
-second terminal. It uses Google Chrome in its default macOS location. Set
-`CHROME` to the Chrome binary on other systems.
+To run the server from a single jar, build it and start it from the repository
+root.
 
 ```sh
+server/gradlew -p server bootJar
+java -jar server/build/libs/yacht-dice-server-0.1.0.jar --yacht.match-file=server/data/matches.jsonl
+```
+
+### Screenshots and reference data
+
+The screenshots in `docs/figures/web-mockup-*.png` are not regenerated in CI.
+To redraw them, start the server with an empty match file and the web app, then
+run the capture script in a third terminal. It uses Google Chrome in its default
+macOS location. Set `CHROME` to the Chrome binary on other systems.
+
+```sh
+server/gradlew -p server bootRun --args="--yacht.match-file=/tmp/yacht-capture.jsonl"
 node web-mockup/scripts/capture.mjs http://127.0.0.1:4173
 ```
 
-See [web-mockup.md](docs/web-mockup.md) for the screens, the data sources and
-the checks.
+The DP reference fixture in `server/src/test/resources/mean-dp/` comes from the
+Python DP. Regenerate it after changing the Python rules or DP.
+
+```sh
+uv run --no-sync python server/scripts/export_mean_dp_fixture.py
+```
+
+See [web-mockup.md](docs/web-mockup.md) for the screens, the server design, the
+API and the checks.
 
 ## Play in the terminal
 

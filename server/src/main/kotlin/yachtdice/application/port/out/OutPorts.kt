@@ -1,0 +1,50 @@
+package yachtdice.application.port.out
+
+import yachtdice.domain.game.Category
+import yachtdice.domain.game.DiceTape
+import yachtdice.domain.game.Game
+import yachtdice.domain.game.Scorecard
+import yachtdice.domain.match.MatchRecord
+
+interface GameRepository {
+    fun save(game: Game)
+    fun find(id: String): Game?
+}
+
+interface MatchRecordRepository {
+    fun append(record: MatchRecord)
+    fun list(): List<MatchRecord>
+}
+
+/** Turns a game seed into the dice every seat of that game will read. */
+fun interface DiceTapeSource {
+    fun tape(seed: Long): DiceTape
+}
+
+/** A seed for a game started without one. */
+fun interface SeedSource {
+    fun next(): Long
+}
+
+data class AgentDescriptor(
+    val id: String,
+    val name: String,
+    val objective: String,
+    val policyVersion: String,
+    val evaluationId: String?,
+)
+
+/** What an agent sees before it decides: only the seat in turn and its own scorecard. */
+data class DecisionState(val dice: List<Int>, val rerollsLeft: Int, val scorecard: Scorecard)
+
+sealed interface AgentDecision {
+    data class Record(val category: Category) : AgentDecision
+    data class Reroll(val positions: List<Int>) : AgentDecision
+}
+
+/** The policies that can take an agent seat. Only connected policies are listed. */
+interface AgentPolicyPort {
+    fun agents(): List<AgentDescriptor>
+    fun find(agentId: String): AgentDescriptor? = agents().firstOrNull { it.id == agentId }
+    fun decide(agentId: String, state: DecisionState): AgentDecision
+}

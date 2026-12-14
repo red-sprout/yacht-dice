@@ -1,0 +1,157 @@
+package yachtdice.adapter.`in`.web
+
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import yachtdice.adapter.out.agent.MeanDpAgentPolicy
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class GameApiTest {
+    @LocalServerPort
+    private var port = 0
+
+    @Autowired
+    private lateinit var mapper: JsonMapper
+
+    private val http = HttpClient.newHttpClient()
+
+    private fun call(method: String, path: String, body: Any? = null): Pair<Int, JsonNode> {
+        val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$port$path"))
+            .header("Content-Type", "application/json")
+            .method(method, body?.let { HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(it)) }
+                ?: HttpRequest.BodyPublishers.noBody())
+            .build()
+        val response = http.send(request, HttpResponse.BodyHandlers.ofString())
+        return response.statusCode() to mapper.readTree(response.body())
+    }
+
+    private fun start(seed: Long): JsonNode {
+        val (status, game) = call("POST", "/api/games", mapOf(
+            "seed" to seed,
+            "seats" to listOf(mapOf("name" to "플레이어 1"), mapOf("name" to "평균 DP", "agentId" to "mean-dp")),
+        ))
+        assertEquals(201, status)
+        return game
+    }
+
+    @Test
+    fun `only the average DP is offered`() {
+        val (status, agents) = call("GET", "/api/agents")
+        assertEquals(200, status)
+        assertEquals(listOf("mean-dp"), (0 until agents.size()).map { agents[it]["id"].asString() })
+        val (refused, error) = call("POST", "/api/games", mapOf("seats" to listOf(mapOf("name" to "AI", "agentId" to "280-dp"))))
+        assertEquals(400, refused)
+        assertEquals("INVALID_SETUP", error["code"].asString())
+    }
+
+    @Test
+    fun `a human and the average DP finish 24 turns and the match is stored with the policy version`() {
+        val before = call("GET", "/api/matches").second.size()
+        var game = start(2302)
+        var humanRecords = 0
+        var agentRecords = 0
+        while (!game["finished"].asBoolean()) {
+            val turn = game["turn"]
+            val id = game["id"].asString()
+            val version = game["version"].asLong()
+            if (turn["seatIndex"].asInt() == 0) {
+                // The agent may not move on the human's turn.
+                assertEquals(422, call("POST", "/api/games/$id/agent-step", mapOf("version" to version)).first)
+                val option = turn["options"][0]
+                val (status, next) = call("POST", "/api/games/$id/record",
+                    mapOf("version" to version, "category" to option["category"].asString()))
+                assertEquals(200, status)
+                val total = next["seats"][0]["total"].asInt()
+                assertEquals(option["totalAfter"].asInt(), total)
+                // The same request again is refused and nothing is recorded twice.
+                val (repeat, error) = call("POST", "/api/games/$id/record",
+                    mapOf("version" to version, "category" to option["category"].asString()))
+                assertEquals(409, repeat)
+                assertEquals("VERSION_CONFLICT", error["code"].asString())
+                assertEquals(humanRecords + 1, error["game"]["seats"][0]["filled"].asInt())
+                humanRecords++
+                game = next
+            } else {
+                val (status, next) = call("POST", "/api/games/$id/agent-step", mapOf("version" to version))
+                assertEquals(200, status)
+                if (next["seats"][1]["filled"].asInt() > game["seats"][1]["filled"].asInt()) agentRecords++
+                game = next
+            }
+        }
+        assertEquals(12, humanRecords)
+        assertEquals(12, agentRecords)
+        assertEquals(listOf(12, 12), (0..1).map { game["seats"][it]["filled"].asInt() })
+
+        val (_, matches) = call("GET", "/api/matches")
+        assertEquals(before + 1, matches.size())
+        val match = matches[0]
+        assertEquals(game["id"].asString(), match["gameId"].asString())
+        assertEquals(2302, match["seed"].asLong())
+        assertEquals("yacht-v1", match["rulesVersion"].asString())
+        assertEquals(MeanDpAgentPolicy.POLICY_VERSION, match["seats"][1]["policyVersion"].asString())
+        assertTrue(match["seats"][0]["policyVersion"].isNull)
+        val totals = (0..1).map { match["seats"][it]["total"].asInt() }
+        assertEquals((0..1).map { game["seats"][it]["total"].asInt() }, totals)
+        val outcomes = (0..1).map { match["seats"][it]["outcome"].asString() }
+        val expected = when {
+            totals[0] > totals[1] -> listOf("WIN", "LOSS")
+            totals[0] < totals[1] -> listOf("LOSS", "WIN")
+            else -> listOf("DRAW", "DRAW")
+        }
+        assertEquals(expected, outcomes)
+        assertEquals(before + 1, Files.readAllLines(matchFile).count { it.isNotBlank() })
+    }
+
+    @Test
+    fun `concurrent copies of one record request record once`() {
+        val game = start(58)
+        val id = game["id"].asString()
+        val body = mapOf("version" to game["version"].asLong(), "category" to "CHOICE")
+        val pool = Executors.newFixedThreadPool(8)
+        val statuses = pool.invokeAll((1..8).map { Callable { call("POST", "/api/games/$id/record", body).first } })
+            .map { it.get() }
+        pool.shutdown()
+        assertEquals(1, statuses.count { it == 200 })
+        assertEquals(7, statuses.count { it == 409 })
+        val (_, after) = call("GET", "/api/games/$id")
+        assertEquals(1, after["seats"][0]["filled"].asInt())
+        assertEquals(1, after["turn"]["seatIndex"].asInt())
+    }
+
+    @Test
+    fun `refused moves return the reason and the unchanged game`() {
+        val game = start(2301)
+        val id = game["id"].asString()
+        val (status, error) = call("POST", "/api/games/$id/reroll", mapOf("version" to 0, "positions" to listOf(2, 2)))
+        assertEquals(422, status)
+        assertEquals("DUPLICATE_POSITION", error["code"].asString())
+        assertEquals(0, error["game"]["version"].asLong())
+        assertEquals(400, call("POST", "/api/games/$id/record", mapOf("version" to 0, "category" to "BONUS")).first)
+        assertEquals(404, call("GET", "/api/games/missing").first)
+    }
+
+    companion object {
+        private val matchFile: Path = Files.createTempDirectory("yacht-matches").resolve("matches.jsonl")
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun properties(registry: DynamicPropertyRegistry) {
+            registry.add("yacht.match-file") { matchFile.toString() }
+        }
+    }
+}

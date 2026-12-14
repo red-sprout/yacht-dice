@@ -1,14 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   BarChart3, Bot, Check, CircleHelp, Dices, Gamepad2, LockKeyhole, Minus, Play, Plus, RotateCcw, UserRound, X,
 } from 'lucide-react'
 import evaluation from '../../docs/analysis/yacht-dp/summary.json'
 import scoreData from 'virtual:yacht-scores'
+import { ApiError, api } from './api'
 import {
-  UPPER_BONUS, activeIndex, agentConnection, agents, bonus, categories, demoGame,
-  makeSeats, newSeed, outcomes, playPreviewAgent, preview, record, reroll, rerollsLeft, standings, startGame,
-  toggleHold, total, upper,
+  activeSeat, categoryIds, categoryLabels, gameMode, isAgent, lastKept, makeSeats, recordedTurns,
 } from './game'
 import {
   categoryAlias, chartSeries, objectiveLabels, objectivePolicy, operationRows, policyRows, replayCases,
@@ -16,7 +15,6 @@ import {
 import './style.css'
 
 const pipPositions = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]
-const historyKey = 'yacht-web-mockup:games-v2'
 const number = value => value.toLocaleString('ko-KR')
 // Rates under 1% keep three decimals so 0.464% and 0.122% stay distinguishable.
 const percent = (rate, digits) => `${(rate * 100).toFixed(digits ?? (Math.abs(rate) < 0.01 && rate !== 0 ? 3 : 2))}%`
@@ -24,9 +22,11 @@ const pointDiff = (rate, digits) => `${rate > 0 ? '+' : rate < 0 ? '−' : ''}${
 const signed = (value, digits = 2) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits)}`
 const urlSeed = (() => {
   const raw = new URLSearchParams(window.location.search).get('seed')
-  return raw !== null && /^\d+$/.test(raw) ? Number(raw) >>> 0 : null
+  return raw !== null && /^\d+$/.test(raw) ? Number(raw) : null
 })()
+const gameKey = 'yacht-dice:game-id'
 const aiDelay = Number(new URLSearchParams(window.location.search).get('ai-delay') ?? 450)
+const serverHint = '서버에 연결할 수 없습니다. README의 "Game server" 명령으로 Kotlin 서버를 먼저 실행하세요.'
 
 function Die({ face }) {
   return <span className="die-face" aria-hidden="true">
@@ -35,11 +35,11 @@ function Die({ face }) {
 }
 
 function SeatIcon({ seat, size = 16 }) {
-  const Icon = seat.type === 'ai' ? Bot : UserRound
+  const Icon = seat.kind === 'agent' || seat.type === 'ai' ? Bot : UserRound
   return <Icon size={size} aria-hidden="true" />
 }
 
-const seatKind = seat => seat.type === 'ai' ? agents[seat.agent].name : '사람'
+const seatKind = seat => isAgent(seat) ? seat.agentName ?? seat.agentId : '사람'
 
 function Action({ icon: Icon, children, secondary = false, className = '', ...props }) {
   return <button className={`button ${secondary ? 'secondary' : 'primary'} ${className}`} {...props}>
@@ -47,30 +47,26 @@ function Action({ icon: Icon, children, secondary = false, className = '', ...pr
   </button>
 }
 
-function gameMode(count, aiCount) {
-  if (count === 1) return aiCount ? 'AI 점수 도전' : '점수 도전'
-  if (aiCount === 0) return '사람끼리 대전'
-  if (aiCount === count) return 'AI끼리 대전'
-  return '사람과 AI 대전'
-}
-
-function Setup({ close, begin }) {
+function Setup({ agents, close, begin, error }) {
   const dialog = useRef(null)
-  const [count, setCount] = useState(4)
-  const [aiCount, setAiCount] = useState(2)
-  const [seats, setSeats] = useState(() => makeSeats(4, 2))
+  const defaultAgent = agents[0]?.id ?? null
+  const [count, setCount] = useState(2)
+  const [aiCount, setAiCount] = useState(agents.length ? 1 : 0)
+  const [seats, setSeats] = useState(() => makeSeats(2, agents.length ? 1 : 0, [], defaultAgent))
+  const [busy, setBusy] = useState(false)
   useEffect(() => { dialog.current.showModal() }, [])
 
   function change(nextCount, nextAi) {
-    const ai = Math.max(0, Math.min(nextCount, nextAi))
+    const ai = agents.length ? Math.max(0, Math.min(nextCount, nextAi)) : 0
     setCount(nextCount)
     setAiCount(ai)
-    setSeats(current => makeSeats(nextCount, ai, current))
+    setSeats(current => makeSeats(nextCount, ai, current, defaultAgent))
   }
   const changeSeat = (index, fields) => setSeats(current => current.map((seat, i) => i === index ? { ...seat, ...fields } : seat))
+  const agentOf = id => agents.find(agent => agent.id === id)
 
   return <dialog ref={dialog} className="setup" onCancel={close} aria-labelledby="setup-title">
-    <form onSubmit={event => { event.preventDefault(); begin(seats) }}>
+    <form onSubmit={async event => { event.preventDefault(); setBusy(true); await begin(seats); setBusy(false) }}>
       <div className="dialog-head"><h2 id="setup-title">새 게임</h2>
         <button type="button" className="icon-button" onClick={close} aria-label="새 게임 닫기"><X size={20} /></button>
       </div>
@@ -82,7 +78,7 @@ function Setup({ close, begin }) {
         <fieldset><legend>AI 자리</legend><div className="stepper">
           <button type="button" aria-label="AI 자리 하나 줄이기" disabled={!aiCount} onClick={() => change(count, aiCount - 1)}><Minus size={18} /></button>
           <strong aria-live="polite">{aiCount}자리</strong>
-          <button type="button" aria-label="AI 자리 하나 늘리기" disabled={aiCount === count} onClick={() => change(count, aiCount + 1)}><Plus size={18} /></button>
+          <button type="button" aria-label="AI 자리 하나 늘리기" disabled={!agents.length || aiCount === count} onClick={() => change(count, aiCount + 1)}><Plus size={18} /></button>
         </div></fieldset>
       </div>
       <div className="setup-seats">
@@ -92,15 +88,18 @@ function Setup({ close, begin }) {
             <input aria-label={`${i + 1}번 자리 이름`} value={seat.name} onChange={event => changeSeat(i, { name: event.target.value })} maxLength={16} />
           </label>
           {seat.type === 'ai' ? <label><span>AI 종류</span><select aria-label={`${i + 1}번 자리 AI 종류`} aria-describedby={`agent-note-${i}`}
-            value={seat.agent} onChange={event => changeSeat(i, { agent: event.target.value })}>
-            {Object.entries(agents).map(([id, agent]) => <option key={id} value={id}>{agent.name}</option>)}
+            value={seat.agentId ?? ''} onChange={event => changeSeat(i, { agentId: event.target.value })}>
+            {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
           </select></label> : <span />}
-          {seat.type === 'ai' && <p className="agent-note" id={`agent-note-${i}`}>{agents[seat.agent].objective}</p>}
+          {seat.type === 'ai' && <p className="agent-note" id={`agent-note-${i}`}>{agentOf(seat.agentId)?.objective}</p>}
         </div>)}
       </div>
-      {aiCount > 0 && <p className="setup-note">AI 자리는 모두 {agentConnection}으로 플레이합니다. 실제 policy는 아직 연결하지 않았습니다.</p>}
+      <p className="setup-note">{agents.length
+        ? `AI 자리는 서버의 ${agents.map(agent => agent.name).join(', ')}가 둡니다. policy 버전 ${agents[0].policyVersion}. 250점 DP, 280점 DP, DP 모방 모델은 아직 연결하지 않았습니다.`
+        : '연결된 AI가 없어 사람 자리만 만들 수 있습니다.'}</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-foot"><span>{gameMode(count, aiCount)} · 사람 {count - aiCount}명, AI {aiCount}명</span>
-        <Action icon={Play} type="submit">게임 시작</Action></div>
+        <Action icon={Play} type="submit" disabled={busy}>게임 시작</Action></div>
     </form>
   </dialog>
 }
@@ -111,36 +110,33 @@ const scoreRows = [
   ...[6, 7, 8, 9, 10, 11].map(index => ({ kind: 'slot', index })),
 ]
 
-function Scorecard({ game, selection, setSelection }) {
-  const active = activeIndex(game)
-  const activeSeat = game.players[active]
-  const playable = activeSeat?.type === 'human'
+function Scorecard({ game, selection, setSelection, playable }) {
+  const active = game.turn?.seatIndex ?? -1
   return <section className="card scorecard" aria-labelledby="scorecard-title">
-    <div className="card-head"><div><h2 id="scorecard-title">점수표</h2><p>상단 합계 63점 이상이면 +35점</p></div></div>
+    <div className="card-head"><div><h2 id="scorecard-title">점수표</h2><p>상단 합계 {game.upperTarget}점 이상이면 +{game.upperBonus}점</p></div></div>
     <div className="table-wrap">
       <table>
-        <thead><tr><th scope="col">항목</th>{game.players.map((seat, index) =>
-          <th key={index} scope="col" className={active === index ? 'active-col' : ''} aria-current={active === index ? 'true' : undefined}>
+        <thead><tr><th scope="col">항목</th>{game.seats.map(seat =>
+          <th key={seat.index} scope="col" className={active === seat.index ? 'active-col' : ''} aria-current={active === seat.index ? 'true' : undefined}>
             <span className="score-name"><SeatIcon seat={seat} size={13} />{seat.name}</span>
-            {active === index && <small className="turn-tag">차례</small>}
+            {active === seat.index && <small className="turn-tag">차례</small>}
           </th>)}</tr></thead>
         <tbody>
           {scoreRows.map(row => row.kind === 'slot'
             ? <SlotRow key={row.index} index={row.index} {...{ game, active, playable, selection, setSelection }} />
             : <tr key={row.kind} className="sum-row">
-              <th scope="row">{row.kind === 'upper' ? <>상단 합계 <small>/ 63</small></> : '상단 보너스'}</th>
-              {game.players.map((seat, i) => {
+              <th scope="row">{row.kind === 'upper' ? <>상단 합계 <small>/ {game.upperTarget}</small></> : '상단 보너스'}</th>
+              {game.seats.map(seat => {
                 const allUpper = seat.scores.slice(0, 6).every(value => value !== null)
-                const value = row.kind === 'upper' ? upper(seat.scores)
-                  : bonus(seat.scores) ? UPPER_BONUS : allUpper ? 0 : null
-                return <td key={i} className={active === i ? 'active-col' : ''}>
+                const value = row.kind === 'upper' ? seat.upperTotal : seat.bonus || allUpper ? seat.bonus : null
+                return <td key={seat.index} className={active === seat.index ? 'active-col' : ''}>
                   {value === null ? <span className="dash" aria-label="미정">—</span> : value}
                 </td>
               })}
             </tr>)}
         </tbody>
-        <tfoot><tr><th scope="row">총점</th>{game.players.map((seat, i) =>
-          <td key={i} className={active === i ? 'active-col' : ''}>{total(seat.scores)}</td>)}</tr></tfoot>
+        <tfoot><tr><th scope="row">총점</th>{game.seats.map(seat =>
+          <td key={seat.index} className={active === seat.index ? 'active-col' : ''}>{seat.total}</td>)}</tr></tfoot>
       </table>
     </div>
     <div className="table-key" aria-hidden="true">
@@ -152,25 +148,25 @@ function Scorecard({ game, selection, setSelection }) {
 }
 
 function SlotRow({ index, game, active, playable, selection, setSelection }) {
-  const name = categories[index]
+  const id = categoryIds[index]
+  const name = categoryLabels[id]
   return <tr>
     <th scope="row"><span className="slot-name">{index < 6 && <span className="mini-die"><Die face={index + 1} /></span>}{name}</span></th>
-    {game.players.map((seat, i) => {
+    {game.seats.map(seat => {
       const slot = seat.scores[index]
       const open = slot === null
-      const option = open && playable && active === i
-      const estimate = option ? preview(seat.scores, game.dice, index) : null
-      const chosen = option && selection === index
-      return <td key={i} className={active === i ? 'active-col' : ''}>
-        {estimate ? <button className={`score-option ${chosen ? 'chosen' : ''} ${estimate.points === 0 ? 'zero' : ''}`}
-          aria-label={`${name}에 ${estimate.points}점 기록${estimate.extra ? ', 상단 보너스 35점' : ''}`}
+      const option = open && playable && active === seat.index ? game.turn.options.find(item => item.category === id) : null
+      const chosen = option && selection === id
+      return <td key={seat.index} className={active === seat.index ? 'active-col' : ''}>
+        {option ? <button className={`score-option ${chosen ? 'chosen' : ''} ${option.points === 0 ? 'zero' : ''}`}
+          aria-label={`${name}에 ${option.points}점 기록${option.bonus ? `, 상단 보너스 ${option.bonus}점` : ''}`}
           aria-pressed={chosen} onClick={event => {
-            setSelection(chosen ? null : index)
+            setSelection(chosen ? null : id)
             // A keyboard choice moves focus to 기록, which comes earlier in the tab order.
             if (event.detail === 0 && !chosen) setTimeout(() => document.getElementById('record-button')?.focus(), 0)
           }}>
-          {chosen && <Check size={11} aria-hidden="true" />}{estimate.points}
-          {estimate.extra > 0 && <small>+35</small>}
+          {chosen && <Check size={11} aria-hidden="true" />}{option.points}
+          {option.bonus > 0 && <small>+{option.bonus}</small>}
         </button> : open ? <span className="dash" aria-label="빈칸">—</span> : <span className="recorded">{slot}</span>}
       </td>
     })}
@@ -178,50 +174,48 @@ function SlotRow({ index, game, active, playable, selection, setSelection }) {
 }
 
 function Roster({ game }) {
-  const active = activeIndex(game)
-  return <ol className="roster" style={{ '--seats': game.players.length }} aria-label="참가자">
-    {game.players.map((seat, i) => <li key={i} className={`seat ${active === i ? 'current' : ''}`} aria-current={active === i ? 'step' : undefined}>
+  const active = game.turn?.seatIndex ?? -1
+  return <ol className="roster" style={{ '--seats': game.seats.length }} aria-label="참가자">
+    {game.seats.map(seat => <li key={seat.index} className={`seat ${active === seat.index ? 'current' : ''}`} aria-current={active === seat.index ? 'step' : undefined}>
       <span className="seat-icon"><SeatIcon seat={seat} size={17} /></span>
-      <div className="seat-name"><strong>{seat.name}</strong><small>{seatKind(seat)}{active === i ? ' · 차례' : ''}</small></div>
-      <b>{total(seat.scores)}</b>
+      <div className="seat-name"><strong>{seat.name}</strong><small>{seatKind(seat)}{active === seat.index ? ' · 차례' : ''}</small></div>
+      <b>{seat.total}</b>
     </li>)}
   </ol>
 }
 
-function DiceTable({ game, seat, selection, setSelection, setGame }) {
-  const human = seat.type === 'human'
-  const left = rerollsLeft(game)
-  const estimate = selection === null ? null : preview(seat.scores, game.dice, selection)
+function DiceTable({ game, held, setHeld, selection, setSelection, act, busy, message }) {
+  const seat = activeSeat(game)
+  const human = !isAgent(seat)
+  const { dice, rerollsLeft: left, number: turnNumber } = game.turn
+  const shownHeld = human ? held : lastKept(game)
+  const option = selection === null ? null : game.turn.options.find(item => item.category === selection)
   const firstDie = useRef(null)
   const focusAfterRecord = useRef(false)
   useEffect(() => {
     if (focusAfterRecord.current && human) firstDie.current?.focus({ preventScroll: true })
     focusAfterRecord.current = false
-  }, [game.turn, human])
+  }, [game.version, human])
 
-  function roll() {
-    setSelection(null)
-    setGame(reroll)
-  }
+  const roll = () => act(current => api.reroll(current, [0, 1, 2, 3, 4].filter(i => !held.includes(i)).map(i => i + 1)))
   function save() {
     focusAfterRecord.current = true
-    setGame(current => record(current, selection))
-    setSelection(null)
+    act(current => api.record(current, selection))
   }
-  const before = total(seat.scores)
+  const toggle = index => setHeld(current => current.includes(index) ? current.filter(i => i !== index) : [...current, index].sort())
   return <section className="felt" aria-labelledby="turn-title">
     <div className="felt-heading"><div>
-      <span className="round-label">라운드 {Math.floor(game.turn / game.players.length) + 1} / 12</span>
+      <span className="round-label">{turnNumber} / 12턴</span>
       <h2 id="turn-title">{seat.name} 차례</h2>
-      {!human && <p className="turn-note">{agents[seat.agent].name} · {agentConnection}</p>}
+      {!human && <p className="turn-note">{seat.agentName}가 서버에서 결정하는 중</p>}
     </div></div>
     <div className="dice-tray" role="group" aria-label="주사위. 남길 주사위를 고르면 자물쇠가 표시됩니다">
-      {game.dice.map((face, index) => {
-        const kept = game.held.includes(index)
+      {dice.map((face, index) => {
+        const kept = shownHeld.includes(index)
         return <div key={index} className="die-slot">
-          <button ref={index === 0 ? firstDie : undefined} className={`die-button ${kept ? 'held' : ''}`} disabled={!human || !left}
+          <button ref={index === 0 ? firstDie : undefined} className={`die-button ${kept ? 'held' : ''}`} disabled={!human || !left || busy}
             aria-label={`${index + 1}번 주사위 ${face}${kept ? ', 남김' : ''}`} aria-pressed={kept}
-            onClick={() => setGame(current => toggleHold(current, index))}>
+            onClick={() => toggle(index)}>
             <Die face={face} />
           </button>
           <span className="die-hold" aria-hidden="true">{kept && <><LockKeyhole size={13} />남김</>}</span>
@@ -230,79 +224,89 @@ function DiceTable({ game, seat, selection, setSelection, setGame }) {
     </div>
     <div className="felt-actions">
       <span className="reroll-count" aria-live="polite">{left}번 남음</span>
-      {human && <Action secondary icon={RotateCcw} onClick={roll} disabled={left === 0 || game.held.length === 5}>다시 굴리기</Action>}
+      {human && <Action secondary icon={RotateCcw} onClick={roll} disabled={busy || left === 0 || held.length === 5}>다시 굴리기</Action>}
     </div>
+    {message && <p className="turn-error" role="alert">{message}</p>}
     {human && <div className="record-bar">
-      <div className="bar-dice" aria-hidden="true">{game.dice.map((face, i) =>
-        <span key={i} className={game.held.includes(i) ? 'held' : ''}><Die face={face} /></span>)}</div>
+      <div className="bar-dice" aria-hidden="true">{dice.map((face, i) =>
+        <span key={i} className={held.includes(i) ? 'held' : ''}><Die face={face} /></span>)}</div>
       <div className="record-text" aria-live="polite">
         <span>기록할 칸</span>
-        {estimate ? <><strong>{categories[selection]} {estimate.points}점{estimate.extra ? ' + 보너스 35점' : ''}</strong>
-          <b>총점 {before} → {before + estimate.points + estimate.extra}</b></> : <strong className="none">—</strong>}
+        {option ? <><strong>{categoryLabels[option.category]} {option.points}점{option.bonus ? ` + 보너스 ${option.bonus}점` : ''}</strong>
+          <b>총점 {seat.total} → {option.totalAfter}</b></> : <strong className="none">—</strong>}
       </div>
-      <Action id="record-button" icon={Check} onClick={save} disabled={!estimate}>기록</Action>
+      <Action id="record-button" icon={Check} onClick={save} disabled={!option || busy}>기록</Action>
     </div>}
   </section>
 }
 
 function keptText(item) {
-  if (!item.kept?.length) return `${item.rolls ?? 1}번 굴림`
-  const last = item.kept.at(-1)
-  return `${item.rolls}번 굴림 · ${last.length ? `${last.join(' ')} 남김` : '모두 다시 굴림'}`
+  if (item.rolls <= 1) return '1번 굴림'
+  return `${item.rolls}번 굴림 · ${item.kept?.length ? `${item.kept.join(' ')} 남김` : '모두 다시 굴림'}`
 }
 
 function Recent({ game }) {
+  const turns = recordedTurns(game).slice(0, 4)
   return <section className="card recent" aria-labelledby="recent-title"><div className="card-head"><h2 id="recent-title">최근 기록</h2></div>
-    {game.history.length ? <ul>{game.history.slice(0, 4).map(item => <li key={item.turn}>
-      <SeatIcon seat={item} size={14} />
-      <div><strong>{item.name}</strong> <span>{categories[item.category]}</span><small>{keptText(item)}</small></div>
-      <b>{item.points}점{item.extra ? ' +35' : ''}</b>
+    {turns.length ? <ul>{turns.map(item => <li key={`${item.seatIndex}-${item.turn}`}>
+      <SeatIcon seat={item.seat} size={14} />
+      <div><strong>{item.seat.name}</strong> <span>{categoryLabels[item.category]}</span><small>{keptText(item)}</small></div>
+      <b>{item.points}점{item.bonus ? ` +${item.bonus}` : ''}</b>
     </li>)}</ul> : <p className="empty">아직 기록한 칸이 없습니다.</p>}
   </section>
 }
 
 function Results({ game, onNew, onMonitor }) {
-  const table = standings(game.players)
-  const best = table[0].score
-  const winners = table.filter(entry => entry.score === best)
-  const solo = game.players.length === 1
+  const table = [...game.standings].sort((a, b) => a.rank - b.rank || a.seatIndex - b.seatIndex)
+  const best = table[0].total
+  const winners = table.filter(entry => entry.rank === 1)
+  const solo = game.seats.length === 1
+  const seatOf = entry => game.seats[entry.seatIndex]
   return <section className="card result" aria-labelledby="result-title">
-    <h2 id="result-title">{solo ? '점수 도전 완료' : winners.length > 1 ? '공동 1위' : `${winners[0].seat.name} 승리`}</h2>
+    <h2 id="result-title">{solo ? '점수 도전 완료' : winners.length > 1 ? '공동 1위' : `${seatOf(winners[0]).name} 승리`}</h2>
     <strong className="winning-total">{best}<small>점</small></strong>
-    {winners.length > 1 && <p>{winners.map(entry => entry.seat.name).join(', ')}</p>}
+    {winners.length > 1 && <p>{winners.map(entry => seatOf(entry).name).join(', ')}</p>}
     {solo && <p>혼자 한 게임은 대전 승률에 넣지 않습니다.</p>}
-    {!solo && <ol>{table.map(entry => <li key={entry.index}>
+    {!solo && <ol>{table.map(entry => <li key={entry.seatIndex}>
       <span className="rank">{entry.rank === 1 && winners.length > 1 ? '공동 1위' : `${entry.rank}위`}</span>
-      <SeatIcon seat={entry.seat} size={15} /><strong>{entry.seat.name}</strong><small>{seatKind(entry.seat)}</small>
-      <b>{entry.score}점</b>
+      <SeatIcon seat={seatOf(entry)} size={15} /><strong>{seatOf(entry).name}</strong><small>{seatKind(seatOf(entry))}</small>
+      <b>{entry.total}점</b>
     </li>)}</ol>}
     <div className="result-actions">
-      {!solo && <Action secondary onClick={onMonitor}>경기 기록 보기</Action>}
+      <Action secondary onClick={onMonitor}>경기 기록 보기</Action>
       <Action icon={Plus} onClick={onNew}>새 게임</Action>
     </div>
   </section>
 }
 
-function GamePage({ game, setGame, selection, setSelection, openSetup, openRecords }) {
-  const seat = game.players[Math.max(0, activeIndex(game))]
-  const humans = game.players.filter(player => player.type === 'human').length
-  const hasAi = humans < game.players.length
+function GamePage({ game, held, setHeld, selection, setSelection, act, busy, message, openSetup, openRecords, offline }) {
+  if (!game) {
+    return <>
+      <div className="page-heading"><div><h1>게임</h1><p>사람과 AI 자리를 정해 새 게임을 시작하세요.</p></div>
+        <Action icon={Plus} onClick={openSetup} disabled={offline}>새 게임</Action></div>
+      <section className="card empty-game">
+        <p className={offline ? 'form-error' : 'empty'} role={offline ? 'alert' : undefined}>{offline ? serverHint : '진행 중인 게임이 없습니다.'}</p>
+      </section>
+    </>
+  }
+  const humans = game.seats.filter(seat => !isAgent(seat)).length
+  const agentSeats = game.seats.filter(isAgent)
+  const seat = activeSeat(game)
   return <>
     <div className="page-heading"><div>
-      <h1>{game.isSample ? '샘플 경기' : gameMode(game.players.length, game.players.length - humans)}</h1>
-      <p>{game.isSample ? '중간부터 이어지는 예시 경기. 경기 기록에는 넣지 않습니다.'
-        : `${game.players.length}명 · 사람 ${humans}, AI ${game.players.length - humans} · 시드 ${game.seed}`}</p>
+      <h1>{gameMode(game.seats.length, game.seats.length - humans)}</h1>
+      <p>{game.seats.length}명 · 사람 {humans}, AI {game.seats.length - humans} · 시드 {game.seed}</p>
     </div><Action secondary icon={Plus} onClick={openSetup}>새 게임</Action></div>
     <Roster game={game} />
     <div className="game-layout">
       <div className="left-stack">
         {game.finished ? <Results game={game} onNew={openSetup} onMonitor={openRecords} />
-          : <DiceTable {...{ game, seat, selection, setSelection, setGame }} />}
+          : <DiceTable {...{ game, held, setHeld, selection, setSelection, act, busy, message }} />}
         <Recent game={game} />
       </div>
-      <Scorecard {...{ game, selection, setSelection }} />
+      <Scorecard {...{ game, selection, setSelection }} playable={!!seat && !isAgent(seat) && !busy} />
     </div>
-    {hasAi && <p className="game-foot">AI 자리 출처: {agentConnection}. 실제 policy의 평가는 모니터링의 AI 평가에 있습니다.</p>}
+    {agentSeats.length > 0 && <p className="game-foot">AI 자리: {agentSeats[0].agentName}, policy 버전 {agentSeats[0].policyVersion}. 주사위, 점수, 차례는 서버가 정합니다. 모든 자리는 같은 시드의 주사위 표를 씁니다.</p>}
   </>
 }
 
@@ -546,63 +550,67 @@ function Benchmark({ openCase }) {
   </>
 }
 
-function readHistory() {
-  try {
-    const games = JSON.parse(localStorage.getItem(historyKey) ?? '[]')
-    return Array.isArray(games) ? games : []
-  } catch { return [] }
-}
+const outcomeLabel = { WIN: '승', DRAW: '무', LOSS: '패' }
 
-function LiveStats({ games, onNew }) {
+function LiveStats({ matches, agents, error, onNew }) {
   const [size, setSize] = useState('all')
   const [lineup, setLineup] = useState('all')
-  const matches = games.filter(game => game.players.length > 1)
-  const solo = games.length - matches.length
-  const shown = matches.filter(game => (size === 'all' || game.players.length === Number(size))
-    && (lineup === 'all' || (lineup === 'ai' ? game.players.every(seat => seat.type === 'ai') : game.players.some(seat => seat.type === 'human'))))
-  const entries = shown.flatMap(game => {
-    const result = outcomes(game)
-    return game.players.map((seat, i) => ({ group: seatKind(seat), result: result[i] }))
-  })
-  const order = ['사람', ...Object.values(agents).map(agent => agent.name)]
-  const groups = order.filter(group => entries.some(entry => entry.group === group))
+  const [rules, setRules] = useState('all')
+  const [policy, setPolicy] = useState('all')
+  const agentName = id => agents.find(agent => agent.id === id)?.name ?? id
+  const kindOf = seat => seat.kind === 'agent' ? agentName(seat.agentId) : '사람'
+  const versus = matches.filter(match => match.seats.length > 1)
+  const solo = matches.length - versus.length
+  const ruleVersions = [...new Set(matches.map(match => match.rulesVersion))]
+  const policyVersions = [...new Set(matches.flatMap(match => match.seats.map(seat => seat.policyVersion).filter(Boolean)))]
+  const keep = match => (size === 'all' || match.seats.length === Number(size))
+    && (lineup === 'all' || (lineup === 'ai' ? match.seats.every(seat => seat.kind === 'agent') : match.seats.some(seat => seat.kind === 'human')))
+    && (rules === 'all' || match.rulesVersion === rules)
+    && (policy === 'all' || match.seats.some(seat => seat.policyVersion === policy))
+  const shown = versus.filter(keep)
+  const entries = shown.flatMap(match => match.seats.map(seat => ({ group: kindOf(seat), result: seat.outcome })))
+  const groups = [...new Set(['사람', ...agents.map(agent => agent.name), ...entries.map(entry => entry.group)])]
+    .filter(group => entries.some(entry => entry.group === group))
   return <>
-    <SourceLine>출처: 이 브라우저에 저장한 목업 경기(localStorage). AI 자리는 {agentConnection}이며 실제 policy 결과가 아닙니다.</SourceLine>
+    <SourceLine>출처: 게임 서버의 경기 기록(server/data/matches.jsonl). 끝까지 마친 게임만 남고, AI 자리에는 둔 policy 버전이 함께 남습니다.</SourceLine>
     <section className="card monitor-card" aria-labelledby="live-title">
       <div className="card-head"><div><h2 id="live-title">경기 기록</h2>
-        <p>끝낸 게임 {games.length}판 · 대전 {matches.length}판 · 점수 도전 {solo}판(승률 제외)</p></div>
+        <p>끝낸 게임 {matches.length}판 · 대전 {versus.length}판 · 점수 도전 {solo}판(승률 제외)</p></div>
         <Action secondary icon={Plus} onClick={onNew}>새 게임</Action></div>
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="filters">
         <label>참가 인원<select value={size} onChange={event => setSize(event.target.value)}>
           <option value="all">전체</option>{[2, 3, 4].map(n => <option key={n} value={n}>{n}명</option>)}</select></label>
         <label>상대 구성<select value={lineup} onChange={event => setLineup(event.target.value)}>
           <option value="all">전체</option><option value="human">사람 포함</option><option value="ai">AI끼리</option></select></label>
-        <label>규칙 버전<select value="v1" disabled><option value="v1">v1</option></select></label>
-        <label>policy 버전<select value="mockup" disabled><option value="mockup">{agentConnection}</option></select></label>
+        <label>규칙 버전<select value={rules} onChange={event => setRules(event.target.value)}>
+          <option value="all">전체</option>{ruleVersions.map(version => <option key={version} value={version}>{version}</option>)}</select></label>
+        <label>policy 버전<select value={policy} onChange={event => setPolicy(event.target.value)}>
+          <option value="all">전체</option>{policyVersions.map(version => <option key={version} value={version}>{version}</option>)}</select></label>
       </div>
       {groups.length ? <div className="table-wrap"><table className="data-table">
         <thead><tr>{['유형', '참가', '승', '무', '패', '승률'].map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
         <tbody>{groups.map(group => {
           const subset = entries.filter(entry => entry.group === group)
           const count = kind => subset.filter(entry => entry.result === kind).length
-          return <tr key={group}><th scope="row">{group}</th><td>{subset.length}</td><td>{count('win')}</td><td>{count('draw')}</td>
-            <td>{count('loss')}</td><td>{percent(count('win') / subset.length, 1)}</td></tr>
+          return <tr key={group}><th scope="row">{group}</th><td>{subset.length}</td><td>{count('WIN')}</td><td>{count('DRAW')}</td>
+            <td>{count('LOSS')}</td><td>{percent(count('WIN') / subset.length, 1)}</td></tr>
         })}</tbody></table></div>
-        : <p className="empty">{matches.length ? '조건에 맞는 대전이 없습니다.' : '아직 끝난 대전이 없습니다. 2명 이상으로 게임을 끝내면 여기에 쌓입니다.'}</p>}
-      <SourceLine>승률 = 승 ÷ 대전 참가. 공동 1위는 무승부로 세고 분모에 포함합니다. 실제 앱에서는 규칙 버전과 policy 버전으로도 거릅니다.</SourceLine>
+        : <p className="empty">{versus.length ? '조건에 맞는 대전이 없습니다.' : '아직 끝난 대전이 없습니다. 2명 이상으로 게임을 끝내면 여기에 쌓입니다.'}</p>}
+      <SourceLine>승률 = 승 ÷ 대전 참가. 공동 1위는 무승부로 세고 분모에 포함합니다.</SourceLine>
     </section>
     <section className="card monitor-card" aria-labelledby="games-title">
       <div className="card-head"><div><h2 id="games-title">최근 경기</h2></div></div>
-      {games.length ? <div className="table-wrap"><table className="data-table">
-        <thead><tr><th scope="col">끝난 시각</th><th scope="col">구성</th><th scope="col">결과</th><th scope="col">시드</th></tr></thead>
-        <tbody>{games.slice(0, 10).map(game => {
-          const table = standings(game.players)
-          const result = outcomes(game)
-          return <tr key={game.id}><th scope="row">{new Date(game.endedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}</th>
-            <td>{gameMode(game.players.length, game.players.filter(seat => seat.type === 'ai').length)}</td>
-            <td className="result-cell">{table.map(entry => <span key={entry.index}>
-              {entry.seat.name}({seatKind(entry.seat)}) {entry.score}점{result ? ` ${{ win: '승', draw: '무', loss: '패' }[result[entry.index]]}` : ''}</span>)}</td>
-            <td>{game.seed}</td></tr>
+      {matches.length ? <div className="table-wrap"><table className="data-table">
+        <thead><tr><th scope="col">끝난 시각</th><th scope="col">구성</th><th scope="col">결과</th><th scope="col">시드</th><th scope="col">policy 버전</th></tr></thead>
+        <tbody>{matches.slice(0, 10).map(match => {
+          const table = [...match.seats].sort((a, b) => a.rank - b.rank)
+          const versions = [...new Set(match.seats.map(seat => seat.policyVersion).filter(Boolean))]
+          return <tr key={match.gameId}><th scope="row">{new Date(match.finishedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}</th>
+            <td>{gameMode(match.seats.length, match.seats.filter(seat => seat.kind === 'agent').length)}</td>
+            <td className="result-cell">{table.map((seat, i) => <span key={i}>
+              {seat.name}({kindOf(seat)}) {seat.total}점{seat.outcome ? ` ${outcomeLabel[seat.outcome]}` : ''}</span>)}</td>
+            <td>{match.seed}</td><td>{versions.length ? versions.join(', ') : '—'}</td></tr>
         })}</tbody></table></div> : <p className="empty">끝낸 게임이 없습니다.</p>}
     </section>
   </>
@@ -684,14 +692,14 @@ function Replay({ id, setId }) {
 
 const monitorTabs = [['bench', 'AI 평가'], ['replay', 'AI 선택 보기'], ['live', '경기 기록']]
 
-function Monitor({ tab, setTab, games, onNew, caseId, setCaseId }) {
+function Monitor({ tab, setTab, matches, agents, matchError, onNew, caseId, setCaseId }) {
   const openCase = id => { setCaseId(id); setTab('replay'); window.scrollTo(0, 0) }
   return <>
     <div className="page-heading"><div><h1>모니터링</h1></div></div>
     <div className="monitor-tabs" role="tablist" aria-label="모니터링">{monitorTabs.map(([id, title]) =>
       <button key={id} role="tab" aria-selected={tab === id} id={`tab-${id}`} aria-controls="monitor-panel" onClick={() => setTab(id)}>{title}</button>)}</div>
     <div id="monitor-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="monitor-panel">
-      {tab === 'bench' ? <Benchmark openCase={openCase} /> : tab === 'live' ? <LiveStats games={games} onNew={onNew} />
+      {tab === 'bench' ? <Benchmark openCase={openCase} /> : tab === 'live' ? <LiveStats matches={matches} agents={agents} error={matchError} onNew={onNew} />
         : <Replay id={caseId} setId={setCaseId} />}
     </div>
   </>
@@ -719,44 +727,78 @@ function Rules({ close }) {
 
 function App() {
   const [menu, setMenu] = useState('game')
-  const [game, setGame] = useState(demoGame)
+  const [game, setGame] = useState(null)
+  const [held, setHeld] = useState([])
   const [dialog, setDialog] = useState(null)
-  const [selection, setSelection] = useState(9)
+  const [selection, setSelection] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null)
+  const [setupError, setSetupError] = useState(null)
   const [tab, setTab] = useState('bench')
   const [caseId, setCaseId] = useState(replayCases[0].id)
-  const [games, setGames] = useState(readHistory)
+  const [agents, setAgents] = useState([])
+  const [offline, setOffline] = useState(false)
+  const [matches, setMatches] = useState([])
+  const [matchError, setMatchError] = useState(null)
   const seedCounter = useRef(urlSeed)
-  const active = activeIndex(game)
-  const seat = active < 0 ? null : game.players[active]
+  const gameRef = useRef(null)
+  gameRef.current = game
 
   useEffect(() => {
-    if (menu !== 'game' || dialog || !seat || seat.type !== 'ai') return
-    const timer = setTimeout(() => {
-      setSelection(null)
-      setGame(current => activeIndex(current) >= 0 && current.players[activeIndex(current)].type === 'ai' ? playPreviewAgent(current) : current)
-    }, aiDelay)
-    return () => clearTimeout(timer)
-  }, [game, menu, dialog, seat])
+    api.agents().then(list => { setAgents(list); setOffline(false) }).catch(() => setOffline(true))
+    // After a reload, continue the game this tab was showing. The server keeps it while it runs.
+    const id = sessionStorage.getItem(gameKey)
+    if (id) api.game(id).then(setGame).catch(() => sessionStorage.removeItem(gameKey))
+  }, [])
+  useEffect(() => { if (game) sessionStorage.setItem(gameKey, game.id) }, [game])
+  const loadMatches = useCallback(() => {
+    api.matches().then(list => { setMatches(list); setMatchError(null) }).catch(() => setMatchError(serverHint))
+  }, [])
+  useEffect(() => { if (menu === 'monitor') loadMatches() }, [menu, loadMatches])
 
-  const lastSaved = useRef(null)
-  useEffect(() => {
-    if (!game.finished || game.isSample || lastSaved.current === game) return
-    lastSaved.current = game
-    const entry = {
-      id: `${Date.now()}-${game.seed}`, endedAt: new Date().toISOString(), seed: game.seed, rulesVersion: 'v1', policyVersion: 'mockup-example',
-      players: game.players.map(({ name, type, agent, scores }) => ({ name, type, agent: type === 'ai' ? agent : undefined, scores })),
+  // Sends one command for the game as currently shown. A refused command brings back the
+  // server's state, which replaces the screen, and the reason is shown under the dice.
+  const act = useCallback(async command => {
+    const current = gameRef.current
+    if (!current) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const next = await command(current)
+      if (next.version !== current.version) {
+        setSelection(null)
+        // Kept dice stay through rerolls and clear when the turn passes.
+        const sameTurn = next.turn && current.turn && next.turn.seatIndex === current.turn.seatIndex && next.turn.number === current.turn.number
+        if (!sameTurn) setHeld([])
+      }
+      setGame(next)
+      if (next.finished) loadMatches()
+    } catch (error) {
+      if (error instanceof ApiError && error.game) setGame(error.game)
+      setMessage(error.code === 'NETWORK' ? serverHint : error.message)
+    } finally {
+      setBusy(false)
     }
-    setGames(current => {
-      const next = [entry, ...current].slice(0, 200)
-      try { localStorage.setItem(historyKey, JSON.stringify(next)) } catch { /* history stays in memory */ }
-      return next
-    })
-  }, [game])
+  }, [loadMatches])
 
-  function begin(seats) {
-    let seed = newSeed()
-    if (seedCounter.current !== null) { seed = seedCounter.current; seedCounter.current += 1 }
-    setGame(startGame(seats, seed)); setSelection(null); setMenu('game'); setDialog(null)
+  // The agent in turn makes one decision at a time so its rerolls stay visible.
+  const seat = activeSeat(game)
+  useEffect(() => {
+    if (menu !== 'game' || dialog || busy || !seat || !isAgent(seat)) return
+    const timer = setTimeout(() => act(current => api.agentStep(current)), aiDelay)
+    return () => clearTimeout(timer)
+  }, [game, menu, dialog, busy, seat, act])
+
+  async function begin(seats) {
+    setSetupError(null)
+    const seed = seedCounter.current
+    try {
+      const next = await api.start(seats.map(seat => ({ name: seat.name.trim(), agentId: seat.type === 'ai' ? seat.agentId : null })), seed ?? undefined)
+      if (seedCounter.current !== null) seedCounter.current += 1
+      setGame(next); setHeld([]); setSelection(null); setMessage(null); setMenu('game'); setDialog(null)
+    } catch (error) {
+      setSetupError(error.code === 'NETWORK' ? serverHint : error.message)
+    }
   }
   function selectMenu(next) {
     setMenu(next)
@@ -775,12 +817,13 @@ function App() {
         <button className="quiet-button" onClick={() => setDialog('rules')}><CircleHelp size={17} aria-hidden="true" />게임 규칙</button></header>
       <div className="page">
         {menu === 'game'
-          ? <GamePage {...{ game, setGame, selection, setSelection }} openSetup={() => setDialog('setup')}
+          ? <GamePage {...{ game, held, setHeld, selection, setSelection, act, busy, message, offline }} openSetup={() => { setSetupError(null); setDialog('setup') }}
             openRecords={() => { setTab('live'); selectMenu('monitor') }} />
-          : <Monitor {...{ tab, setTab, games, caseId, setCaseId }} onNew={() => { selectMenu('game'); setDialog('setup') }} />}
+          : <Monitor {...{ tab, setTab, matches, agents, caseId, setCaseId }} matchError={matchError}
+            onNew={() => { selectMenu('game'); setDialog('setup') }} />}
       </div>
     </main>
-    {dialog === 'setup' && <Setup close={() => setDialog(null)} begin={begin} />}
+    {dialog === 'setup' && <Setup agents={agents} close={() => setDialog(null)} begin={begin} error={setupError} />}
     {dialog === 'rules' && <Rules close={() => setDialog(null)} />}
   </div>
 }

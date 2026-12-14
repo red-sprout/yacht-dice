@@ -11,3 +11,9 @@ dist/
 .env.*
 !.env.example
 artifacts/
+
+# Kotlin server
+server/.gradle/
+server/.kotlin/
+server/build/
+server/data/

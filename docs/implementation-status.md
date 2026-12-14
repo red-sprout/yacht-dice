@@ -42,3 +42,23 @@
 최종 가중치 `artifacts/last-reroll-4h.safetensors`로 시드 `86`의 터미널 대전을 끝까지 실행했습니다. 자세한 결과는 `artifacts/last-reroll-4h-evaluation.json`, 학습 로그는 `artifacts/last-reroll-4h-training.jsonl`, 대전 출력은 `artifacts/last-reroll-4h-game.txt`에 있습니다. 실행 정보는 `artifacts/last-reroll-4h-process.json`, 재개용 모델과 옵티마이저 상태는 `artifacts/last-reroll-4h-state.safetensors`에 남깁니다. 이 기록이 있으면 같은 4시간 실험을 다시 시작할 필요가 없습니다.
 
 굴림 수, 학습률, 확정 점수 계산을 따로 바꿨을 때의 결과는 [Last-reroll 모델의 4시간 추가 학습 진단](mlx-training-diagnosis.md)에 정리했습니다.
+
+## 웹 게임 서버 연결
+
+React 화면을 Kotlin Spring Boot 서버(`server/`)에 연결해 사람 1명과 평균 DP 1명이 브라우저에서 24턴을 마치고, 최종 점수와 승패가 경기 기록에 남는 데까지 구현했습니다. 구조, API, 검증 결과는 [웹 게임 문서](web-mockup.md)에 있습니다.
+
+| 항목 | 상태와 근거 |
+| --- | --- |
+| 게임 도메인 | 완료. 차례, 주사위 표, 합법 행동, 점수와 상단 보너스, 순위와 승패를 `server/src/main/kotlin/yachtdice/domain`에서 판정. `GameTest` 10개 통과 |
+| 평균 DP 연결 | 완료. `FullGameDP`를 Kotlin으로 옮겨 `AgentPolicyPort`에 연결. Python 기준값(시작 기대 총점 601개, 선택 2,207개, 64판 총점)과 모두 일치. 공개 평가 8,192판의 평균은 190.09점 대 190.24점이며, 차이는 기대 총점이 같은 행동 사이의 동점 처리에서 생김 |
+| HTTP API와 경기 기록 | 완료. 24턴 완주, 중복 요청 409, 동시 요청 8개 중 1개만 성공, 경기 기록 파일에 policy 버전 저장. `GameApiTest` 4개 통과 |
+| React 연결 | 완료. 브라우저에서 시드 2302 24턴 두 번, 시드 58 동점, 375px 화면 확인. 로컬 점수 계산과 예시 AI는 삭제 |
+| MacBook | 서버 테스트, `bootRun`, `bootJar`, 웹 빌드와 브라우저 진행 확인 |
+| Dell | Java 21.0.13은 있고 Node는 없음. 서버 확인 결과는 아래에 적음 |
+
+이어서 할 작업은 다음 순서입니다.
+
+1. 250점 DP와 280점 DP를 같은 포트에 연결합니다. 목표 점수 확률표가 커서 `oracle.cpp`의 표를 서버에서 어떻게 만들거나 읽을지부터 정합니다.
+2. DP 모방 모델과 규칙 기반을 연결합니다. 모델은 MLX 없이 추론할 방법이 필요합니다.
+3. AI 결정 시간(`decisionMs`)으로 `p95 latency`, `Timeout rate`, `Fallback rate`를 집계하고, 진행 중인 게임과 결정 기록을 데이터베이스에 저장합니다.
+4. 추가 학습과 배포를 진행합니다.

@@ -171,6 +171,10 @@ legend { padding: 0; font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 input, select { min-width: 0; width: 100%; padding: 6px 8px; min-height: 38px; color: #1f252b; background: #fff; border: 1px solid #c3c9cf; border-radius: 7px; font-size: 14px; }
 select:disabled { color: var(--muted); background: var(--soft); }
 .setup-note { margin: 4px 20px 12px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+/* Refusals and connection problems: ink text with a solid accent rule, no extra color. */
+.form-error, .turn-error { margin: 4px 20px 12px; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--accent-soft); font-size: 13px; line-height: 1.5; }
+.turn-error { margin: 10px 0 0; }
+.empty-game .form-error { margin: 16px; }
 .dialog-foot { border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--paper); }
 .dialog-foot span { color: var(--muted); font-size: 13px; }
 .rules ol { margin: 0 20px 14px; padding-left: 18px; font-size: 14px; line-height: 1.7; }
