@@ -71,6 +71,27 @@ Scorecard마다 최대 16개 굴림, 굴림마다 재굴림 횟수 0, 1, 2를 �
 - **분할 기준**은 Scorecard mask와 histogram입니다. 행을 만들기 전에 `open_mask` 단위로 Scorecard를 묶고 histogram도 별도로 train, validation, test에 배정합니다. 두 배정이 같은 집합을 가리키는 조합만 사용하면 같은 mask의 상단 변형과 같은 histogram의 후보를 한 집합에 묶을 수 있습니다.
 - **평가 분포**는 두 가지를 봅니다. 필수 사례의 평균 선택 손실과 손실의 95번째 백분위, 실제 12턴에서 도달하는 상태 분포의 성적을 각각 집계합니다. 학습 순서와 초기화 Seed는 게임 평가 Seed와 별개로 기록합니다.
 
+## 128개 Scorecard 데이터 생성 결과
+
+Seed `2301`로 학습 Scorecard 128개와 검증 및 테스트 Scorecard 32개씩의 정답을 생성했습니다. 각 Scorecard에서 굴림 16개를 고르고 남은 재굴림 횟수 0, 1, 2를 모두 포함했습니다. 한 Scorecard는 `open_mask`와 `upper_capped`의 쌍입니다. 같은 mask의 상단 62점과 63점은 한 집합에 두었으므로 Scorecard 수와 고유 mask 수는 다릅니다.
+
+| 집합 | Scorecard | 고유 mask | 고유 굴림 | 결정 상태 | 기록 행 | 재굴림 행 | 총 행동 행 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Train | 128 | 126 | 166 | 6,144 | 36,768 | 64,584 | 101,352 |
+| Validation | 32 | 30 | 43 | 1,536 | 8,016 | 16,136 | 24,152 |
+| Test | 32 | 29 | 43 | 1,536 | 7,584 | 16,228 | 23,812 |
+
+빈 점수표는 학습용으로, `66666`은 핵심 테스트 사례로 고정했습니다. 나머지 mask는 빈 칸 개수에 따라, histogram은 눈의 중복 형태에 따라 묶어 각 집합에 배정했습니다. 각 집합에 보너스 경계와 마지막 한 칸을 넣고, 고른 Scorecard마다 굴림을 표집했습니다. 저장한 파일을 다시 읽어 mask와 굴림이 집합 간에 겹치지 않는지, 합법 후보가 빠지거나 중복되는지, 점수와 보너스 합계가 맞는지 확인했습니다. 상단 63과 64 이상이 같은 Scorecard를 뜻할 때 실제 도달 가능한 원래 합계는 manifest의 `raw_upper_totals`로 남기고 학습 행은 한 번만 저장합니다.
+
+생성물은 `artifacts/dp-dataset-128/`의 `train.jsonl.gz`, `validation.jsonl.gz`, `test.jsonl.gz`, `manifest.json`입니다. 한 JSONL 행은 `state_id`, `state`, `action`, 즉시 점수 `points`와 `bonus`, 이후 기대 점수 `future_points`, 남은 총점의 기대값 `q`, 선택 손실 `regret`, 동률을 포함한 `optimal` 여부를 담습니다. 같은 `state_id`의 후보를 묶어야 상태 단위 regret과 순위를 평가할 수 있습니다. Record의 `category` 번호는 manifest의 `categories` 순서를 따릅니다. Manifest에는 파일별 SHA-256, Scorecard와 굴림 배정, 경계 사례별 개수도 있습니다.
+
+```sh
+uv run --no-sync python -m yacht_dice.generate_dataset \
+  --seed 2301 --output artifacts/dp-dataset-128-repro
+```
+
+출력 경로는 새 디렉터리를 지정합니다. 기존 파일이 있을 경우 오류를 반환합니다. 이 표본으로 정답 생성기를 검증하고 첫 모방 학습을 시작합니다. 이후 학습은 Train의 `q`를 맞추고 Validation의 상태별 선택 손실로 가중치를 고릅니다. Test는 모델 선택을 마친 뒤 평가합니다.
+
 ## 실험 1과 실험 2
 
 실험 1의 제한 DP는 기존 `expected`가 재굴림을 고르면 해당 hold 하나만 허용하고, 기록을 고르면 열린 모든 칸을 비교합니다. 기존 policy가 hold-all을 기록으로 변환하는 경우도 기록 분기에 포함합니다. 이후 턴에도 같은 제약을 적용해 기록 칸의 정답을 계산합니다. 입력 Scorecard가 달라지면 이후에 선택하는 hold도 달라질 수 있습니다. 대조군과 실험군은 같은 상태에서 동일한 재굴림 함수를 사용합니다.

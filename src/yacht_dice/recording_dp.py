@@ -30,16 +30,28 @@ def open_categories_mask(scorecard: Scorecard) -> int:
 
 
 @cache
-def _upper_totals(open_mask: int) -> tuple[int, ...]:
+def reachable_upper_totals(open_upper_mask: int) -> tuple[int, ...]:
     totals = {0}
     for category in Category:
-        if category < Category.CHOICE and not open_mask & (1 << category):
+        if category < Category.CHOICE and not open_upper_mask & (1 << category):
             totals = {
-                min(total + count * (category + 1), UPPER_BONUS_THRESHOLD)
+                total + count * (category + 1)
                 for total in totals
                 for count in range(DICE_COUNT + 1)
             }
     return tuple(sorted(totals))
+
+
+@cache
+def _upper_totals(open_mask: int) -> tuple[int, ...]:
+    return tuple(
+        sorted(
+            {
+                min(total, UPPER_BONUS_THRESHOLD)
+                for total in reachable_upper_totals(open_mask)
+            }
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -278,6 +290,20 @@ class FullGameDP(RecordingDP):
             stages.append(outcomes)
             values = self._best_decision_values(record, outcomes)
         return tuple(stages)
+
+    def action_values(
+        self, counts: Hold, mask: int, upper: int, rerolls: int
+    ) -> tuple[dict[Category, RecordingValue], dict[Hold, float]]:
+        """Return every legal record and proper hold with full-game remaining-score values."""
+        upper = min(upper, UPPER_BONUS_THRESHOLD)
+        records = self.record_values(counts, mask, upper)
+        if rerolls == 0:
+            return records, {}
+        if not 0 < rerolls <= REROLLS_PER_TURN:
+            raise ValueError("Rerolls must be in the turn's legal range.")
+        outcomes = self._decision_outcomes(mask, upper)[rerolls - 1]
+        legal = self._reroll_holds[self._index[counts] - self._first_roll]
+        return records, {self._histograms[hold]: outcomes[hold] for hold in legal}
 
     def move(self, game: Game) -> Decision:
         counts = dice_counts(game.dice)
