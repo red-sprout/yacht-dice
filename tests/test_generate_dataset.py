@@ -32,6 +32,19 @@ def test_dataset_split_keeps_scorecards_and_histograms_disjoint():
         assert BOUNDARY_ROLLS[split.name] in split.rolls
 
 
+def test_expanding_training_scorecards_keeps_existing_cases_and_both_holdouts():
+    train, validation, test = split_inputs(2301)
+    expanded, expanded_validation, expanded_test = split_inputs(2301, 512)
+
+    assert len(expanded.cards) == 512
+    assert expanded.cards[:128] == train.cards
+    assert expanded.rolls == train.rolls
+    assert (expanded_validation, expanded_test) == (validation, test)
+    assert {mask for mask, _ in expanded.cards}.isdisjoint(
+        mask for heldout in (validation, test) for mask, _ in heldout.cards
+    )
+
+
 def test_dataset_additive_targets_and_weighted_reroll_value():
     mask = BOUNDARY_MASKS["test"]
     roll = BOUNDARY_ROLLS["test"]

@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from hashlib import sha256
 from importlib.metadata import version
-from itertools import groupby
+from itertools import groupby, islice
 from pathlib import Path
 from time import perf_counter
 
@@ -26,6 +26,7 @@ LEARNING_RATE = 0.001
 BATCH_SIZE = 1024
 MAX_EPOCHS = 160
 PATIENCE = 12
+VALIDATE_EVERY_STEPS = 250
 SEEDS = (100, 101, 102)
 MODEL_SCHEMA = 1
 
@@ -120,7 +121,37 @@ def read_split(root: Path, manifest: dict, name: str) -> Dataset:
     )
 
 
-def train_seed(train: Dataset, validation: Dataset, output: Path, seed: int) -> dict:
+def _full_batches(rng, rows: int):
+    carry = np.empty(0, dtype=np.int32)
+    while True:
+        order = np.concatenate((carry, rng.permutation(rows).astype(np.int32)))
+        stop = len(order) - len(order) % BATCH_SIZE
+        for start in range(0, stop, BATCH_SIZE):
+            yield order[start : start + BATCH_SIZE]
+        carry = order[stop:]
+
+
+def _training_windows(rng, rows: int, fixed_steps: int | None):
+    if fixed_steps is None:
+        for _ in range(MAX_EPOCHS):
+            order = rng.permutation(rows).astype(np.int32)
+            yield (
+                order[start : start + BATCH_SIZE]
+                for start in range(0, rows, BATCH_SIZE)
+            )
+    else:
+        batches = _full_batches(rng, rows)
+        for start in range(0, fixed_steps, VALIDATE_EVERY_STEPS):
+            yield islice(batches, min(VALIDATE_EVERY_STEPS, fixed_steps - start))
+
+
+def train_seed(
+    train: Dataset,
+    validation: Dataset,
+    output: Path,
+    seed: int,
+    fixed_steps: int | None,
+) -> dict:
     mx.random.seed(seed)
     rng = np.random.default_rng(seed)
     model = build_model()
@@ -153,41 +184,56 @@ def train_seed(train: Dataset, validation: Dataset, output: Path, seed: int) -> 
     checkpoint = output / f"seed-{seed}-best.safetensors"
     initial = validate()
     best = initial
-    best_epoch = 0
+    best_window = best_step = steps = exposures = 0
     model.save_weights(str(checkpoint))
     started = perf_counter()
     with (output / f"seed-{seed}-metrics.jsonl").open("w", encoding="utf-8") as log:
-        print(json.dumps({"epoch": 0, "validation": initial}), file=log)
-        for epoch in range(1, MAX_EPOCHS + 1):
-            order = rng.permutation(len(x)).astype(np.int32)
-            for start in range(0, len(order), BATCH_SIZE):
-                indices = mx.array(order[start : start + BATCH_SIZE])
+        unit = "epoch" if fixed_steps is None else "window"
+        print(json.dumps({unit: 0, "step": 0, "validation": initial}), file=log)
+        for window, batches in enumerate(
+            _training_windows(rng, len(x), fixed_steps), 1
+        ):
+            for batch in batches:
+                indices = mx.array(batch)
                 update(x[indices], y[indices], w[indices])
                 mx.async_eval(state)
+                steps += 1
+                exposures += len(batch)
             mx.synchronize()
             current = validate()
             print(
-                json.dumps({"epoch": epoch, "validation": current}),
+                json.dumps({unit: window, "step": steps, "validation": current}),
                 file=log,
                 flush=True,
             )
             if current["mean_regret"] < best["mean_regret"]:
-                best, best_epoch = current, epoch
+                best, best_window, best_step = current, window, steps
                 model.save_weights(str(checkpoint))
-            if epoch - best_epoch >= PATIENCE:
+            if fixed_steps is None and window - best_window >= PATIENCE:
                 break
 
+    final = None
+    if fixed_steps is not None:
+        final_path = output / f"seed-{seed}-final.safetensors"
+        model.save_weights(str(final_path))
+        final = {
+            "file": final_path.name,
+            "sha256": sha256(final_path.read_bytes()).hexdigest(),
+        }
     return {
         "seed": seed,
-        "epochs": epoch,
-        "best_epoch": best_epoch,
-        "gradient_steps": epoch * ((len(x) + BATCH_SIZE - 1) // BATCH_SIZE),
+        "epochs": window if fixed_steps is None else None,
+        "best_epoch": best_window if fixed_steps is None else None,
+        "best_step": best_step,
+        "gradient_steps": steps,
+        "row_exposures": exposures,
         "seconds": perf_counter() - started,
         "initial_validation": initial,
         "best_validation": best,
         "final_validation": current,
         "file": checkpoint.name,
         "sha256": sha256(checkpoint.read_bytes()).hexdigest(),
+        "final_checkpoint": final,
     }
 
 
@@ -197,7 +243,12 @@ def main() -> None:
     )
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="New run directory.")
+    parser.add_argument(
+        "--steps", type=int, help="Run a fixed number of full-batch updates per seed."
+    )
     args = parser.parse_args()
+    if args.steps is not None and args.steps < 1:
+        parser.error("--steps must be positive.")
     if args.output.exists():
         parser.error(f"Output already exists: {args.output}")
     manifest_path = args.dataset / "manifest.json"
@@ -210,14 +261,12 @@ def main() -> None:
     mx.set_default_device(mx.gpu)
     train = read_split(args.dataset, manifest, "train")
     validation = read_split(args.dataset, manifest, "validation")
-    if manifest["splits"]["train"]["scorecard_states"] != 128:
-        parser.error("This experiment requires 128 train scorecards.")
     args.output.mkdir(parents=True)
     runs = []
     for seed in SEEDS:
-        run = train_seed(train, validation, args.output, seed)
+        run = train_seed(train, validation, args.output, seed, args.steps)
         print(
-            f"seed {seed}: epoch {run['best_epoch']}, validation regret {run['best_validation']['mean_regret']:.5f}",
+            f"seed {seed}: best step {run['best_step']}, validation regret {run['best_validation']['mean_regret']:.5f}",
             flush=True,
         )
         runs.append(run)
@@ -226,7 +275,7 @@ def main() -> None:
         "model_schema": MODEL_SCHEMA,
         "feature_count": FEATURE_COUNT,
         "dataset_manifest_sha256": sha256(manifest_path.read_bytes()).hexdigest(),
-        "train_scorecards": 128,
+        "train_scorecards": manifest["splits"]["train"]["scorecard_states"],
         "train_rows": len(train.features),
         "version_mlx": version("mlx"),
         "device": mx.device_info()["device_name"],
@@ -235,6 +284,7 @@ def main() -> None:
         "target_scale": TARGET_SCALE,
         "max_epochs": MAX_EPOCHS,
         "patience": PATIENCE,
+        "fixed_steps": args.steps,
         "runs": runs,
         "selected": selected,
     }

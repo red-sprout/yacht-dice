@@ -72,7 +72,9 @@ def _partition(groups, pinned, rng: Random):
     return pool
 
 
-def split_inputs(seed: int) -> tuple[Split, ...]:
+def split_inputs(
+    seed: int, train_scorecards: int = SPLITS["train"]
+) -> tuple[Split, ...]:
     pinned_cards = {
         name: [
             (BOUNDARY_MASKS[name], 62),
@@ -105,9 +107,13 @@ def split_inputs(seed: int) -> tuple[Split, ...]:
     )
 
     splits = []
-    for name, count in SPLITS.items():
+    for name, count in (SPLITS | {"train": train_scorecards}).items():
         rng = Random(f"{seed}:{name}:cards")
         cards = pinned_cards[name]
+        if count < len(cards):
+            raise ValueError(
+                f"{name} requires at least {len(cards)} fixture scorecards."
+            )
         excluded = {mask for mask, _ in cards}
         by_remaining = defaultdict(list)
         for mask in masks[name]:
@@ -291,10 +297,11 @@ def _write_split(oracle: FullGameDP, split: Split, seed: int, target: Path) -> d
     }
 
 
-def generate(output: Path, seed: int) -> dict:
+def generate(output: Path, seed: int, train_scorecards: int = SPLITS["train"]) -> dict:
     if output.exists():
         raise FileExistsError(f"Output already exists: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
+    inputs = split_inputs(seed, train_scorecards)
     oracle = FullGameDP()
     if not isclose(
         oracle.start_value(), 190.041485547673, rel_tol=0, abs_tol=VALUE_TOLERANCE
@@ -308,7 +315,7 @@ def generate(output: Path, seed: int) -> dict:
             split.name: _write_split(
                 oracle, split, seed, staged / f"{split.name}.jsonl.gz"
             )
-            for split in split_inputs(seed)
+            for split in inputs
         }
         manifest = {
             "schema_version": 1,
@@ -338,10 +345,11 @@ def main() -> None:
         "--output", type=Path, required=True, help="New output directory."
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument("--train-scorecards", type=int, default=SPLITS["train"])
     args = parser.parse_args()
     try:
-        manifest = generate(args.output, args.seed)
-    except FileExistsError as error:
+        manifest = generate(args.output, args.seed, args.train_scorecards)
+    except (FileExistsError, ValueError) as error:
         parser.error(str(error))
     for name, split in manifest["splits"].items():
         print(
