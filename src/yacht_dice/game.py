@@ -86,8 +86,9 @@ class Game:
         if len(selected) != len(positions):
             raise ValueError("Select each die position only once.")
 
+        stage = REROLLS_PER_TURN - self._rerolls_remaining + 1
         self._dice = tuple(
-            self._random.randint(1, 6) if position in selected else face
+            self._roll_face(stage, position) if position in selected else face
             for position, face in enumerate(self._dice, start=1)
         )
         self._rerolls_remaining -= 1
@@ -122,8 +123,13 @@ class Game:
         return option
 
     def _start_turn(self) -> None:
-        self._dice = tuple(self._random.randint(1, 6) for _ in range(DICE_COUNT))
+        self._dice = tuple(
+            self._roll_face(0, position) for position in range(1, DICE_COUNT + 1)
+        )
         self._rerolls_remaining = REROLLS_PER_TURN
+
+    def _roll_face(self, stage: int, position: int) -> int:
+        return self._random.randint(1, 6)
 
     def _score_option(self, category: Category) -> ScoreOption:
         points = score_roll(self._dice, category)
