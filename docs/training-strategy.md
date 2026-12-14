@@ -2,7 +2,7 @@
 
 2026년 12월 14일, 코드 기준 `012a4a7`
 
-현재 규칙에서 최적 정책의 기대 점수는 **190.0415점**입니다. 같은 주사위 난수를 준 2,048판에서 가장 좋은 기존 가중치 `last-reroll-v1`은 **157.22점**으로, 추정 Optimality Gap은 **32.82점**입니다. 4시간 추가 학습 모델은 **154.04점**에 그쳤습니다. v1을 기준 모델로 보존하고, 첫 실험에서는 **마지막 재굴림에서 실제로 기록할 수 있는 모든 항목을 비교**합니다. 그다음 전체 게임 DP를 정책으로 연결하고, 신경망 학습은 DP를 모방할 때 시작합니다.
+현재 규칙에서 최적 정책의 기대 점수는 **190.0415점**입니다. 같은 주사위 난수를 준 2,048판에서 가장 좋은 기존 가중치 `last-reroll-v1`은 **157.22점**으로, 추정 Optimality Gap은 **32.82점**입니다. 4시간 추가 학습 모델은 **154.04점**에 그쳤습니다. v1을 기준 모델로 보존하고, 첫 실험에서는 **기존 재굴림 정책을 고정하고 기록 칸만 바꿉니다**. 이후 기록과 재굴림을 함께 비교하고, 신경망 학습은 전체 게임 DP를 모방할 때 시작합니다. [Scorecard 데이터셋과 실험 설계](scorecard-dataset.md)
 
 ## 현재 모델과 학습 이력
 
@@ -81,8 +81,8 @@ F(M,u)    = E[V₂(X₅)]
 
 ### 평가 운영 기준
 
-1. Train과 validation에는 histogram 기준 분할을 사용합니다. 데이터 범위 실험은 3개 고정 split Seed `2301, 2302, 2303`과 각 split의 공통 train Seed `100, 101, 102`를 씁니다. DP imitation은 전체 상태를 무작위 행 단위로 흩뜨리는 대신 Scorecard와 roll 특성별로 validation 그룹을 만듭니다. 게임 Seed는 학습과 분리합니다. Paired bootstrap은 seed 단위 점수 차이를 10,000회 복원 추출합니다. 여러 모델을 같은 표에 비교할 때도 seed마다 짝을 유지합니다.
-2. 기존 `700001..700256`은 회귀 검사, `900001..900512`와 이번 2,048판은 진단 기록으로 둡니다. 다음 실험은 tuning `1200001..1202048`, 최종 비교 `1300001..1308192`로 고정합니다. 한 게임의 난수표는 turn, roll stage, die position을 키로 사용합니다. 동일한 점수 규칙, 합법 행동, tie-break 순서와 warm-up 범위를 기록합니다. Random이나 Exploration에는 주사위와 별도 RNG를 사용합니다.
+1. Train과 validation에는 histogram 기준 분할을 사용합니다. 데이터 범위 실험은 3개 고정 split Seed `2301, 2302, 2303`과 각 split의 공통 train Seed `100, 101, 102`를 씁니다. DP imitation에서는 Scorecard mask와 roll histogram을 각각 먼저 분할하고 두 분할이 일치하는 조합만 사용합니다. 게임 Seed는 학습과 분리합니다. Paired bootstrap은 seed 단위 점수 차이를 10,000회 복원 추출합니다. 여러 모델을 같은 표에 비교할 때도 seed마다 짝을 유지합니다.
+2. 기존 `700001..700256`은 회귀 검사, `900001..900512`와 이번 2,048판은 진단 기록으로 둡니다. 첫 실험은 개발 `1200001..1202048`과 최종 `1300001..1308192`, 두 번째 실험은 개발 `1210001..1212048`과 최종 `1400001..1408192`를 사용합니다. 한 게임의 난수표는 turn, roll stage, die position을 키로 사용합니다. 동일한 점수 규칙, 합법 행동, tie-break 순서와 warm-up 범위를 기록합니다. Random이나 Exploration에는 주사위와 별도 RNG를 사용합니다.
 3. 그 seed의 게임 점수와 정책 ID를 남기고 **Mean Score와 Paired 95% CI**로 판정합니다. Score Distribution은 SD와 p10, p50, p90으로 보고, Win Rate는 무승부를 포함한 비율과 W/D/L을 함께 남깁니다. Gap은 $190.0414855-\bar S$로 계산합니다. Mean Score CI의 상한과 하한을 최적 기대 점수에서 각각 빼면 Gap의 하한과 상한을 얻습니다. 예컨대 v1의 32.82점은 표본 추정치입니다. 완성된 DP 정책은 같은 난수표로 완주시키고 평균의 95% CI에 190.0415점이 들어가는지 확인합니다.
 4. 학습 run에는 Gradient Step, training wall time, 도달한 regret과 게임 점수, Gradient Norm을 기록합니다. RL 실험이 생기면 별도로 실제 Environment Step당 게임 점수, TD Loss와 masked Q-Value 분포를 기록합니다. 추론은 warmed decision latency p50과 p95, 별도로 end-to-end games/s를 기록합니다. DP나 supervised 방식에서는 모델에 들어간 고유 상태 수와 oracle label 생성 비용을 Sample Efficiency에 함께 표시합니다.
 
@@ -92,9 +92,9 @@ F(M,u)    = E[V₂(X₅)]
 
 | 우선순위와 실험 | Hypothesis | Variable | Control | Budget | Metric | Success Criteria | Stop Criteria |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0. 마지막 재굴림의 기록 선택 | 굴린 뒤 빈 항목 전체에서 고르면 미리 정한 Category 하나보다 턴 가치를 더 잘 추정 | 마지막 재굴림에서만 보너스까지 포함한 기대 최대 기록 점수 | 기존 첫 재굴림, 기록 규칙, 난수표. `expected`와 v1 모두 비교 | 학습 0 step, CPU 1개. tuning 2,048판과 최종 8,192판 | Mean Score, paired CI, decision p95 | `expected` 대비 게임 승격 기준. v1을 교체하려면 v1에도 같은 기준 | 기존보다 합법 행동 위반이 한 번이라도 발생하거나 최종 기준 미달 |
-| P1. Full-game DP | 빈 항목의 미래 가치까지 고려하면 항목을 너무 빨리 소모하는 결정을 줄임 | 먼저 두 번의 턴 내 lookahead, 이어서 continuation term 추가 | 동일한 상태, 점수 함수, transition, 후보, tie-break와 seed | 학습 0 step. Float64 CPU table 1개, 교차검증과 최종 8,192판 | 시작 기댓값, simulated Mean Score, latency, Gap | 190.0414855 재현, 평균 CI에 이 값 포함, 합법성 전수 및 rollout 검사 | 단일 항목 검산이나 Bellman 검산 실패 시 policy 비교 중단 후 산식 확인 |
-| P2. Supervised Learning으로 DP 모방 | 작은 MLP가 최적 정책에 가까운 선택을 학습하고 policy table 조회의 대안이 됨 | DP의 legal action value를 회귀. 이후 optimal ties를 모두 인정하는 정책 모방과 비교 | DP 라벨, 동일한 상태 split과 배포 시 합법 후보 | **새 학습**. 5만, 20만, 80만 고유 상태로 확장, Seed당 최대 20k Gradient Step, M5 GPU 1개 | DP action regret, game gap, p95, 모델 크기 | 평균 DP gap 2점 이내, local regret 0.05점 이하. DP와 latency 및 용량도 별도 비교 | 연속 두 데이터 규모에서 점수 개선 0.5점 미만이거나 DP를 쓸 때보다 운영 이점이 없으면 확장 종료 |
+| P0. 기록 칸만 교체 | 빈 항목의 미래 가치까지 보면 같은 굴림을 더 가치 있는 칸에 쓸 수 있음 | `expected`의 기록 분기에 제한 DP 적용 | 같은 주사위 난수표, 규칙, 상태별 재굴림 함수와 기록 시점 | 학습 0 Step. CPU table 1개, 개발 2,048판과 최종 8,192판 | Mean Score, paired CI, 중요 상태의 선택 손실 | `expected` 대비 평균 1점 이상, paired CI 하한 0 초과, 불법 행동 0건 | 정답 검산이나 합법성 실패 시 중단. 게임 기준 미달 시 기록 전용 학습 보류 |
+| P1. 기록과 재굴림을 함께 선택 | 기록 시점과 hold 후보까지 비교하면 남은 Scorecard를 더 잘 활용 | 먼저 턴 내 lookahead, 이어서 전체 Scorecard의 continuation term 적용 | 동일한 규칙, transition, 후보 열거와 난수표. P0 정책과 비교 | 학습 0 Step. Float64 CPU table 1개, 개발 2,048판과 별도 최종 8,192판 | 시작 기댓값, Mean Score와 paired CI, action regret, Gap | 190.0414855 재현 후 P0 대비 게임 승격 기준 | 단일 항목 검산이나 Bellman 검산 실패 시 산식 확인 |
+| P2. Supervised Learning으로 DP 모방 | 작은 MLP가 DP의 합법 행동 가치를 근사 | 같은 행을 반복하는 조건과 새 Scorecard를 추가하는 조건 비교 | DP 정답, split, 모델, batch와 학습 행 노출 수 고정 | Scorecard 128, 512, 2,048개로 시작. Seed당 최대 20k Gradient Step, M5 GPU 1개 | DP action regret, game gap, p95, 모델 크기 | 평균 DP gap 2점 이내, local regret 0.05점 이하. DP와 latency 및 용량도 별도 비교 | 두 규모에서 각각 게임 평균 0.5점 미만, holdout regret 0.02점 미만 개선이면 확대 종료 |
 | P3. Continued Training | 짧게 이어 학습하고 best checkpoint를 보존하면 초기 과적합 전에 개선을 포착 | v1 weights에서 400, 1,680, 4,200 Step. Adam은 새로 시작 | 기존 MLP, Target, split, LR. 같은 예산의 무작위 초기화와 v1 step 0 | 3 train Seed, Seed당 최대 4,200 Step, M5 GPU 1개 | Validation regret, tail regret, Mean Score | regret 0.02점 이상 감소와 v1 대비 게임 승격 기준 모두 충족 | validation 5회 정체 또는 v1 대비 악화가 3회 연속이면 중단 |
 | P3. Hyperparameter Tuning | 과적합 시점과 업데이트 노이즈를 제어하면 같은 예산에서 동작이 안정됨 | 아래 표의 1차 단일 변수, 이후 최대 4개 조합 | 같은 초기화, split, objective, 평가 cadence. 조건별 steps와 본 행 수 모두 기록 | Seed당 1,680 Step 1차, 상위 조건 최대 8,400 Step, GPU 1개 | regret과 Mean Score, Gradient Norm, wall time | 대조군 대비 regret 0.02점 감소와 게임 승격 기준 | 가장 낮은 validation regret이 5회 연속 정체 또는 비유한 loss 발생 |
 | P3. State Representation | 빈 항목 mask와 상단 합계가 이후 항목 가치와 보너스의 문턱을 구분 | DP 모방에서 mask, capped upper total, rerolls remaining을 같은 label에서 제거 또는 추가 | legal mask와 Target을 고정. mask를 입력에서 뺀 경우에도 합법성 필터는 유지 | **새 학습**. Seed당 10k Step, GPU 1개 | DP action regret, bonus 근처와 후반부의 Total Score | full state가 ablation보다 낮은 regret과 게임 승격 기준 달성 | 각 feature가 필요한 상태에서도 개선이 없으면 표현 또는 샘플링 재검토 |
@@ -178,15 +178,6 @@ Reroll 한도 2회, 상단 63점과 보너스 35점은 게임 규칙입니다. D
      --checkpoint artifacts/last-reroll-4h.safetensors
    ```
 
-2. 다음 구현 회차에 `expected`를 대조군으로 두고, 마지막 재굴림 분기만 아래 순서로 평가하는 CPU policy를 추가합니다. `gain`은 `score(c,d)`와 이번 기록으로 얻는 보너스의 합입니다. Hold-all은 즉시 기록과 같으므로 reroll 쪽에서 제외합니다.
-
-   ```text
-   score_now = max(gain(c,d) for c in open_categories)
-   reroll_value(h) = sum(P(x) * max(gain(c,h+x) for c in open_categories)
-                         for x in outcomes(5 − sum(h)))
-   r=1: score_now와 모든 proper hold의 reroll_value를 비교
-   r=2 또는 r=0: 기존 expected 분기 유지
-   ```
-
-3. 다음 두 대조를 같은 난수표에서 실행합니다. 먼저 v1과 같은 목표 Category 선택을 유지하고, 모델 대신 그 항목의 정확한 기대 점수로 마지막 hold를 골라 `expected`와 같은지 봅니다. 이번 진단에서는 이 대조가 2,048판 모두 `expected`와 같은 총점을 냈습니다. 다음은 위의 `max gain` 버전을 비교해 기록 선택을 굴린 뒤로 미룬 효과를 측정합니다. 난수표와 새 policy가 필요한 비교는 별도 평가 runner에서 실행합니다. `Game`과 `category_scores`, `possible_holds`, `roll_outcomes`를 그대로 사용합니다.
-4. tuning seed에서 평균 차이, CI와 p95를 기록합니다. 최종 기준을 통과하면 같은 방식으로 첫 재굴림까지 정확히 계산한 뒤 continuation term을 추가합니다. 이후 독립적인 승격 판단이 필요하면 이전에 열어 본 seed와 겹치지 않는 새 최종 seed를 사전에 지정합니다.
+2. 기존 `expected`를 대조군으로 두고, 제한 DP를 계산하는 CPU policy를 구현합니다. 재굴림 분기에서는 `expected`가 고른 hold 하나만 허용하고, 기록 분기에서는 열린 칸 전체를 즉시 점수와 다음 턴 가치의 합으로 비교합니다. Hold-all이 기록으로 변환되는 경우도 기록 분기에 포함합니다.
+3. `66666`, 상단 62점과 63점, 마지막 한 칸을 검산합니다. 같은 상태에서 대조군과 실험군의 기록 진입 여부와 hold가 일치하는지 확인한 뒤, 같은 난수표로 개발 2,048판을 평가합니다. seed별 총점과 행동 오류를 저장합니다.
+4. 확정된 정책으로 최종 8,192판을 평가합니다. `expected` 대비 평균 1점 이상, paired 95% CI 하한 0 초과, 불법 행동 0건이면 즉시 기록과 재굴림을 함께 비교하는 다음 실험으로 진행합니다. [제한 DP와 평가 절차](scorecard-dataset.md#실험-1과-실험-2)
