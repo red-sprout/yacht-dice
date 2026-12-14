@@ -2,18 +2,18 @@
 
 2026년 12월 14일, 코드 기준 `012a4a7`
 
-현재 규칙에서 최적 정책의 기대 점수는 **190.0415점**입니다. 같은 주사위 난수를 준 2,048판에서 가장 좋은 기존 가중치 `last-reroll-v1`은 **157.22점**으로, 추정 Optimality Gap은 **32.82점**입니다. 4시간 추가 학습 모델은 **154.04점**에 그쳤습니다. v1을 기준 모델로 보존하고, 첫 실험에서는 **기존 재굴림 정책을 고정하고 기록 칸만 바꿉니다**. 이후 기록과 재굴림을 함께 비교하고, 신경망 학습은 전체 게임 DP를 모방할 때 시작합니다. [Scorecard 데이터셋과 실험 설계](scorecard-dataset.md), [기록 칸과 전체 DP 평가 결과](recording-experiment.md)
+현재 규칙에서 최적 정책의 기대 점수는 **190.0415점**입니다. 같은 주사위 난수를 준 2,048판에서 가장 좋은 기존 가중치 `last-reroll-v1`은 **157.22점**으로, 추정 Optimality Gap은 **32.82점**입니다. 4시간 추가 학습 모델은 **154.04점**에 그쳤습니다. v1을 기준 모델로 보존하고, 첫 실험에서는 **기존 `reroll` policy를 고정하고 기록할 칸만 바꿉니다**. 이후 더 굴리는 행동과 기록하는 행동도 비교하고, 신경망 학습은 전체 게임 DP를 모방할 때 시작합니다. [Scorecard 데이터셋과 실험 설계](scorecard-dataset.md), [기록 칸과 전체 DP 평가 결과](recording-experiment.md)
 
 ## 현재 모델과 학습 이력
 
 | 항목 | 확인 결과 |
 | --- | --- |
-| 알고리즘 | Supervised Regression. 정확히 계산한 한 번의 재굴림 기대 점수를 MSE로 학습 |
+| 알고리즘 | Supervised Regression. 한 번 더 굴렸을 때의 정확한 기대 점수로 MSE를 계산해 학습 |
 | Network | 입력 24개, hidden layer 128개씩 두 층, 출력 1개의 MLP. 두 hidden layer에 ReLU, 출력은 Linear. Float32, 학습 파라미터 19,841개 |
-| State Representation | 현재 주사위 histogram 6개와 보관 후보 histogram 6개를 각각 5로 나눈 뒤 목표 Category one-hot 12개를 연결. 입력 한 행은 상태와 행동의 쌍. 빈 항목 mask, 상단 합계, 남은 재굴림은 모델 입력에서 제외 |
-| Action Space | 현재 histogram $d$에서 각 눈의 보관 개수는 $0 \le h_i \le d_i$. 후보 수는 $\prod_i(d_i+1)$, 6개에서 32개. 전부 보관하면 재굴림 없이 빈 항목을 기록 |
+| State Representation | 현재 주사위 histogram 6개와 남길 주사위 조합 histogram 6개를 각각 5로 나눈 뒤 목표 Category one-hot 12개를 연결. 입력 한 행은 상태와 행동의 쌍. 빈 항목 mask, 상단 합계, 다시 굴릴 수 있는 횟수은 모델 입력에서 제외 |
+| Action Space | 현재 histogram $d$에서 각 눈을 남기는 개수는 $0 \le h_i \le d_i$. 후보 수는 $\prod_i(d_i+1)$, 6개에서 32개. 모두 남기면 빈칸에 바로 기록 |
 | 학습 Target | 목표 항목 $c$의 최종 점수 기댓값을 50으로 나눈 scalar. 보너스와 다음 턴의 가치는 제외. Online Reward, Discount, Bootstrapping 없이 계산 |
-| 게임 정책 | 첫 재굴림, 마지막 재굴림의 목표 항목, 실제 기록 항목은 `expected_move`가 처리. MLP는 마지막 재굴림의 보관 후보만 채점. 실제 기록 때는 목표 Category를 바꿀 수 있음 |
+| 게임 정책 | `expected_move`가 처음에 남길 주사위, 모델이 받을 목표 항목, 실제로 기록할 칸을 선택. MLP는 한 번 더 굴릴 수 있을 때 남길 조합만 채점. 기록할 때는 목표 Category를 바꿀 수 있음 |
 | Dataset | 주사위 5개의 histogram 252종. Seed `2301`로 histogram 자체를 202종 train, 50종 validation으로 분할. Train 42,432행, validation 9,984행과 600개 결정. 학습은 행마다, validation regret은 결정마다 동일 가중치 |
 | Optimizer | Adam, learning rate `0.002`, bias correction 사용. 설치된 MLX 0.32.5의 기본값 $\beta_1=0.9$, $\beta_2=0.999$, $\epsilon=10^{-8}$. Gradient clipping, Weight decay, Dropout, LR schedule 설정 없음 |
 
@@ -29,40 +29,40 @@ Batch size 1,024에서는 epoch마다 576행을 덧붙여 마지막 batch를 채
 
 ### 학습 곡선과 오류
 
-v1의 validation regret은 초기 2.9866점에서 40 epoch 후 0.1181점으로 줄었습니다. v1은 중간 epoch 로그가 없어 이 두 점만 확인됩니다. 4시간 run은 1분에 0.0521점, 37분에 저장 로그 최저인 0.0393점, 종료 시 0.2415점을 기록했습니다. `state`는 최신 파일을 덮어쓰므로 37분 시점의 게임 점수는 확인할 수 없습니다. Train RMSE는 0.553점에서 0.268점으로 줄었지만 validation RMSE는 0.818점에서 0.958점으로 늘었습니다. 같은 202종을 반복하면서 본 굴림의 예측은 좋아지고, 보지 않은 굴림에서는 더 나쁜 보관을 골랐습니다.
+v1의 validation regret은 초기 2.9866점에서 40 epoch 후 0.1181점으로 줄었습니다. v1은 중간 epoch 로그가 없어 이 두 점만 확인됩니다. 4시간 run은 1분에 0.0521점, 37분에 저장 로그 최저인 0.0393점, 종료 시 0.2415점을 기록했습니다. `state`는 최신 파일을 덮어쓰므로 37분 시점의 게임 점수는 확인할 수 없습니다. Train RMSE는 0.553점에서 0.268점으로 줄었지만 validation RMSE는 0.818점에서 0.958점으로 늘었습니다. 같은 202종을 반복하면서 본 굴림의 예측은 좋아지고, 보지 않은 굴림에서는 최적 행동과의 점수 차이가 커졌습니다.
 
 ![4시간 학습 중 validation regret](figures/training-regret-over-time.png)
 
 기존 독립 512판에서도 4시간 모델은 v1보다 3.12점 낮았습니다. Paired bootstrap 95% CI는 [−5.48, −0.68]입니다. 이전 실험에서 train histogram을 101종에서 202종으로 늘리자 regret이 0.132에서 0.041로 줄었습니다. 같은 16,800 Gradient Step에서 learning rate만 10분의 1로 낮췄을 때는 두 시작 가중치 모두 regret이 올랐습니다.
 
-가장 큰 오류는 목표가 풀하우스일 때 6이 다섯 개 나온 상태였습니다. 전부 보관하면 30점이고, 한 개를 다시 굴리면 기대 점수는 5점인데 4시간 모델은 재굴림을 골랐습니다. 전부 보관하는 후보만 규칙으로 채점하자 4시간 모델의 regret은 0.242에서 0.033으로 줄고 512판 평균은 2.29점 올랐습니다. 같은 변경으로 v1의 regret도 0.118에서 0.044로 줄었지만 게임 평균은 3.02점 떨어졌습니다. 보너스와 기록 항목 변경, 이후 턴이 전체 게임 점수에 영향을 주므로 배포 후보는 게임 총점으로 고릅니다. [진단 결과와 원본 로그 위치](mlx-training-diagnosis.md)
+가장 큰 오류는 목표가 풀 하우스일 때 6이 다섯 개 나온 상태였습니다. 모두 남기면 30점이고, 한 개를 다시 굴리면 기대 점수는 5점인데 4시간 모델은 주사위 하나를 다시 굴렸습니다. 전부 남기는 후보만 규칙으로 채점하자 4시간 모델의 regret은 0.242에서 0.033으로 줄고 512판 평균은 2.29점 올랐습니다. 같은 변경으로 v1의 regret도 0.118에서 0.044로 줄었지만 게임 평균은 3.02점 떨어졌습니다. 보너스와 기록 항목 변경, 이후 턴이 전체 게임 점수에 영향을 주므로 배포 후보는 게임 총점으로 고릅니다. [진단 결과와 원본 로그 위치](mlx-training-diagnosis.md)
 
 ### 게임 규칙과 Action Masking
 
-- 다섯 주사위, 턴당 최대 두 번의 재굴림, 12개 항목의 1회 기록, 0점과 빈칸 구분, 상단 63점부터 35점 보너스. Full House는 같은 눈 5개도 인정하고 Four of a Kind는 그 눈 네 개를 더하는 프로젝트 규칙. README의 Ruff와 pytest 검증에서 32개 테스트 통과. [규칙](v1-rules.md), [게임 구현](../src/yacht_dice/game.py), [점수 계산](../src/yacht_dice/rules.py)
-- 현재 Action Masking은 유효 후보 열거 방식. 채운 Category는 `score_options()`와 `expected_move`에서 제외하고, 0점인 열린 칸은 포함. MLP에는 가진 주사위로 만들 수 있는 hold만 전달. 재굴림 횟수가 0이면 기록만 선택. Hold-all은 빈 재굴림 입력으로 보내지 않고 기록으로 변환. [정책 구현](../src/yacht_dice/agents.py#L69), [MLP 추론](../src/yacht_dice/mlx_policy.py#L39)
+- 다섯 주사위, 턴당 최대 두 번 더 굴리는 경우, 12개 항목의 1회 기록, 0점과 빈칸 구분, 상단 63점부터 35점 보너스. Full House는 같은 눈 5개도 인정하고 Four of a Kind는 그 눈 네 개를 더하는 프로젝트 규칙. README의 Ruff와 pytest 검증에서 32개 테스트 통과. [규칙](v1-rules.md), [게임 구현](../src/yacht_dice/game.py), [점수 계산](../src/yacht_dice/rules.py)
+- 현재 Action Masking은 유효 후보 열거 방식. 채운 Category는 `score_options()`와 `expected_move`에서 제외하고, 0점인 열린 칸은 포함. MLP에는 가진 주사위로 만들 수 있는 hold만 전달. 더 굴릴 수 없으면 기록만 선택. Hold-all은 빈 `reroll` 입력으로 보내지 않고 기록으로 변환. [정책 구현](../src/yacht_dice/agents.py#L69), [MLP 추론](../src/yacht_dice/mlx_policy.py#L39)
 - 모든 크기 0~5의 roll histogram 확률을 순서가 있는 주사위 열거와 대조. 462개 hold와 상단 6개 Category에 대해 상단 합계 `0, 33, 57, 62, 63`에서 보너스 포함 기대 점수를 전수 계산과 비교해 일치 확인. 이는 즉시 보너스 산식의 검증. 이후 턴에서 보너스를 완성할 가치는 전체 DP에서 반영. [확률과 보너스 구현](../src/yacht_dice/expectations.py#L20), [보너스 기대값](../src/yacht_dice/agents.py#L47)
 
 ## Baseline과 평가
 
-프로젝트 규칙을 그대로 쓴 진단 평가입니다. 2,048개 Seed `1100001..1102048`에서 각 정책에 동일한 난수표를 줬습니다. 각 게임에서 Python `random.Random(seed)`로 턴 12개, 굴림 단계 3개, 위치 5개 순서로 난수표를 생성했습니다. 어떤 정책이 재굴림을 생략해도 다른 턴의 첫 굴림은 같습니다. Random의 행동 RNG는 `seed ^ 0xA27A`로 별도 생성했습니다. Latency는 Mac에서 warm-up 후 측정한 정책 결정당 평균으로, 주사위 굴림과 점수표 갱신 시간은 빠져 있습니다.
+프로젝트 규칙을 그대로 쓴 진단 평가입니다. 2,048개 Seed `1100001..1102048`에서 각 정책에 동일한 난수표를 줬습니다. 각 게임에서 Python `random.Random(seed)`로 턴 12개, 굴림 단계 3개, 위치 5개 순서로 난수표를 생성했습니다. 어떤 정책이 바로 기록해도 다른 턴의 첫 굴림은 같습니다. Random의 행동 RNG는 `seed ^ 0xA27A`로 별도 생성했습니다. Latency는 Mac에서 warm-up 후 측정한 정책 결정당 평균으로, 주사위 굴림과 점수표 갱신 시간은 빠져 있습니다.
 
 | Policy | 결정 방법 | Mean | SD | p10, p50, p90 | ms/결정 | DP gap 추정 |
 | --- | --- | ---: | ---: | --- | ---: | ---: |
-| Random | 열린 기록 action과 31개 위치 재굴림 action에서 균등 추출. 재굴림이 끝나면 기록만 허용 | 39.16 | 12.36 | 25, 37, 55 | 0.020 | 150.88 |
+| Random | 열린 기록 action과 31개 위치 기반 `reroll` action에서 균등 추출. 더 굴릴 수 없으면 기록만 허용 | 39.16 | 12.36 | 25, 37, 55 | 0.020 | 150.88 |
 | Greedy | 첫 굴림에서 점수와 즉시 보너스가 최대인 항목 기록. 동률은 Category 순서 | 77.62 | 20.15 | 54, 75, 105 | 0.015 | 112.42 |
-| Rule-based | 기존 `heuristic`. 현재 상위 항목의 눈이나 최빈 눈 등을 보관 | 143.22 | 36.58 | 97, 141, 193 | 0.015 | 46.82 |
+| Rule-based | 기존 `heuristic`. 현재 상위 항목의 눈이나 최빈 눈 등을 남김 | 143.22 | 36.58 | 97, 141, 193 | 0.015 | 46.82 |
 | One-step Expectation | 기존 `expected`. 목표 항목 하나와 한 번 굴릴 hold를 기대 점수와 즉시 보너스로 고름 | 156.29 | 34.61 | 115, 151, 203 | 0.025 | 33.75 |
 | MLX 초기 | `last-reroll` | 153.76 | 34.78 | 110, 149, 201 | 0.091 | 36.29 |
 | MLX v1 | `last-reroll-v1` | 157.22 | 34.64 | 115, 152, 204 | 0.092 | 32.82 |
 | MLX 4h | `last-reroll-4h` | 154.04 | 33.49 | 115, 149, 200 | 0.091 | 36.00 |
-| Full-game DP | 두 번의 재굴림, 모든 기록 선택, 남은 Scorecard의 최적 가치를 계산 | 190.0415 | 미측정 | 미측정 | 미측정 | 0 |
+| Full-game DP | 두 번 더 굴리는 경우, 모든 기록 선택, 남은 Scorecard의 최적 가치를 계산 | 190.0415 | 미측정 | 미측정 | 미측정 | 0 |
 
 위 평가에서 v1은 `expected`보다 평균 0.93점 높았습니다. 같은 seed에서 점수 차이를 짝지은 bootstrap 95% CI는 [+0.34, +1.52]입니다. 332승, 257패, 1,459무로 전체 대비 Win Rate는 16.2%입니다. 4시간 모델은 v1보다 평균 3.18점 낮았고 95% CI는 [−3.92, −2.44]였습니다. 원래 CLI의 256판 평균은 v1 160.01점, 4시간 155.12점입니다. 기존 CLI는 같은 seed에서 시작한 뒤 각 정책이 서로 다른 수의 난수를 소비하므로, 위 난수표 평가와 점수 차이를 직접 합산할 수 없습니다. [기존 평가 구현](../src/yacht_dice/evaluate.py), [256판 결과](implementation-status.md#4시간-추가-학습)
 
 ### Dynamic Programming으로 190.0415점을 구하는 법
 
-Scorecard의 빈 항목 집합을 $M$, 상단 합계를 $u=\min(63,\text{upper total})$, 현재 histogram을 $d$, 재굴림 횟수를 $r$로 둡니다. 하단 누적 점수는 이미 받은 상수이고, 63점 이후의 상단 점수는 다음 보너스에 영향을 주지 않습니다. 최대 $2^{12}\times64=262{,}144$개의 턴 시작 상태와 턴 안의 252개 histogram을 사용합니다. 상대의 행동은 내 상태나 보상에 영향을 주지 않습니다.
+Scorecard의 빈 항목 집합을 $M$, 상단 합계를 $u=\min(63,\text{upper total})$, 현재 histogram을 $d$, 다시 굴릴 수 있는 횟수를 $r$로 둡니다. 하단 누적 점수는 이미 받은 상수이고, 63점 이후의 상단 점수는 다음 보너스에 영향을 주지 않습니다. 최대 $2^{12}\times64=262{,}144$개의 턴 시작 상태와 턴 안의 252개 histogram을 사용합니다. 상대의 행동은 내 상태나 보상에 영향을 주지 않습니다.
 
 ```text
 F(M,u) = 다음 턴 첫 굴림 직전의 최적 추가 기대 점수
@@ -75,7 +75,7 @@ Vᵣ(d)     = max(G(d), maxₕ E[Vᵣ₋₁(h+X)])   r=1,2, h는 d의 proper sub
 F(M,u)    = E[V₂(X₅)]
 ```
 
-`next_u`는 상단 항목에서만 해당 점수를 더하고 63에서 자릅니다. 보너스는 $u<63$에서 $\text{next}_u=63$이 될 때 35점을 더합니다. `record`는 빈 항목을 줄이고 `reroll`은 $r$을 줄이므로, 빈 mask에서 시작해 역순으로 풀 수 있습니다. 구현에서 mask를 오름차순으로 순회하면 $M-\{c\}$가 먼저 계산됩니다. 각 단계의 기대값은 histogram 크기 5부터 0으로 내려가며 `E(h) = sum(E(h + e_i) for i=1..6) / 6`으로 구합니다. $e_i$는 눈 $i$가 한 개 추가되는 경우입니다. 재굴림 결과에 따라 기록 항목을 선택하므로 각 결과에서 `max`를 구한 뒤 평균합니다. 기존 `expected`는 재굴림 전에 Category 하나를 고릅니다. 다른 Yahtzee 규칙에도 같은 역산 원리를 적용할 수 있습니다. [Tom Verhoeff의 Solitaire Yahtzee 분석](https://www-set.win.tue.nl/~wstomv/misc/yahtzee/yahtzee-report-unfinished.pdf)
+`next_u`는 상단 항목에서만 해당 점수를 더하고 63에서 자릅니다. 보너스는 $u<63$에서 $\text{next}_u=63$이 될 때 35점을 더합니다. `record`는 빈 항목을 줄이고 `reroll`은 $r$을 줄이므로, 빈 mask에서 시작해 역순으로 풀 수 있습니다. 구현에서 mask를 오름차순으로 순회하면 $M-\{c\}$가 먼저 계산됩니다. 각 단계의 기대값은 histogram 크기 5부터 0으로 내려가며 `E(h) = sum(E(h + e_i) for i=1..6) / 6`으로 구합니다. $e_i$는 눈 $i$가 한 개 추가되는 경우입니다. 다시 굴린 결과에 따라 기록 항목을 선택하므로 각 결과에서 `max`를 구한 뒤 평균합니다. 기존 `expected`는 주사위를 다시 굴리기 전에 Category 하나를 고릅니다. 다른 Yahtzee 규칙에도 같은 역산 원리를 적용할 수 있습니다. [Tom Verhoeff의 Solitaire Yahtzee 분석](https://www-set.win.tue.nl/~wstomv/misc/yahtzee/yahtzee-report-unfinished.pdf)
 
 `rules.py`에서 점수표를 생성하고 Float64로 전 상태를 계산했습니다. 보너스를 넘는 순간 지급하는 방식과 게임 종료 시 한 번 지급하는 방식 모두 시작 상태에서 **190.041485547673**으로 일치했습니다. 한 항목만 남은 상태는 Multinomial 직접 열거와 맞췄습니다. Choice는 23.333333점, Sixes만 남고 상단 57점이면 45.367197점, 보너스를 이미 받았으면 추가 기대 점수 12.638889점입니다. M5 단일 CPU 실행에서 미리 만든 table 입력을 포함해 1.27초, peak RSS 약 3.6 MiB였습니다. 이 값들은 규칙 검증과 구현의 회귀 기준으로 씁니다. 190.0415점은 최적 **평균**이므로 개별 게임에서는 더 높은 점수가 나올 수 있습니다.
 
@@ -92,13 +92,13 @@ F(M,u)    = E[V₂(X₅)]
 
 | 우선순위와 실험 | Hypothesis | Variable | Control | Budget | Metric | Success Criteria | Stop Criteria |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0. 기록 칸만 교체 | 빈 항목의 미래 가치까지 보면 같은 굴림을 더 가치 있는 칸에 쓸 수 있음 | `expected`의 기록 분기에 제한 DP 적용 | 같은 주사위 난수표, 규칙, 상태별 재굴림 함수와 기록 시점 | 학습 0 Step. CPU table 1개, 개발 2,048판과 최종 8,192판 | Mean Score, paired CI, 중요 상태의 선택 손실 | `expected` 대비 평균 1점 이상, paired CI 하한 0 초과, 불법 행동 0건 | 정답 검산이나 합법성 실패 시 중단. 게임 기준 미달 시 기록 전용 학습 보류 |
-| P1. 기록과 재굴림을 함께 선택 | 기록 시점과 hold 후보까지 비교하면 남은 Scorecard를 더 잘 활용 | 먼저 턴 내 lookahead, 이어서 전체 Scorecard의 continuation term 적용 | 동일한 규칙, transition, 후보 열거와 난수표. P0 정책과 비교 | 학습 0 Step. Float64 CPU table 1개, 개발 2,048판과 별도 최종 8,192판 | 시작 기댓값, Mean Score와 paired CI, action regret, Gap | 190.0414855 재현 후 P0 대비 게임 승격 기준 | 단일 항목 검산이나 Bellman 검산 실패 시 산식 확인 |
+| P0. 기록 칸만 교체 | 빈 항목의 미래 가치까지 보면 같은 굴림을 더 가치 있는 칸에 쓸 수 있음 | `expected`의 기록 분기에 제한 DP 적용 | 같은 주사위 난수표, 규칙, 상태별 `reroll` 함수와 기록 시점 | 학습 0 Step. CPU table 1개, 개발 2,048판과 최종 8,192판 | Mean Score, paired CI, 중요 상태의 선택 손실 | `expected` 대비 평균 1점 이상, paired CI 하한 0 초과, 불법 행동 0건 | 정답 검산이나 합법성 실패 시 중단. 게임 기준 미달 시 기록 전용 학습 보류 |
+| P1. 기록과 `reroll` 비교 | 기록 시점과 hold 후보까지 비교하면 남은 Scorecard를 더 잘 활용 | 먼저 턴 내 lookahead, 이어서 전체 Scorecard의 continuation term 적용 | 동일한 규칙, transition, 후보 열거와 난수표. P0 정책과 비교 | 학습 0 Step. Float64 CPU table 1개, 개발 2,048판과 별도 최종 8,192판 | 시작 기댓값, Mean Score와 paired CI, action regret, Gap | 190.0414855 재현 후 P0 대비 게임 승격 기준 | 단일 항목 검산이나 Bellman 검산 실패 시 산식 확인 |
 | P2. Supervised Learning으로 DP 모방 | 작은 MLP가 DP의 합법 행동 가치를 근사 | 같은 행을 반복하는 조건과 새 Scorecard를 추가하는 조건 비교 | DP 정답, split, 모델, batch와 학습 행 노출 수 고정 | Scorecard 128, 512, 2,048개로 시작. Seed당 최대 20k Gradient Step, M5 GPU 1개 | DP action regret, game gap, p95, 모델 크기 | 평균 DP gap 2점 이내, local regret 0.05점 이하. DP와 latency 및 용량도 별도 비교 | 두 규모에서 각각 게임 평균 0.5점 미만, holdout regret 0.02점 미만 개선이면 확대 종료 |
 | P3. Continued Training | 짧게 이어 학습하고 best checkpoint를 보존하면 초기 과적합 전에 개선을 포착 | v1 weights에서 400, 1,680, 4,200 Step. Adam은 새로 시작 | 기존 MLP, Target, split, LR. 같은 예산의 무작위 초기화와 v1 step 0 | 3 train Seed, Seed당 최대 4,200 Step, M5 GPU 1개 | Validation regret, tail regret, Mean Score | regret 0.02점 이상 감소와 v1 대비 게임 승격 기준 모두 충족 | validation 5회 정체 또는 v1 대비 악화가 3회 연속이면 중단 |
 | P3. Hyperparameter Tuning | 과적합 시점과 업데이트 노이즈를 제어하면 같은 예산에서 동작이 안정됨 | 아래 표의 1차 단일 변수, 이후 최대 4개 조합 | 같은 초기화, split, objective, 평가 cadence. 조건별 steps와 본 행 수 모두 기록 | Seed당 1,680 Step 1차, 상위 조건 최대 8,400 Step, GPU 1개 | regret과 Mean Score, Gradient Norm, wall time | 대조군 대비 regret 0.02점 감소와 게임 승격 기준 | 가장 낮은 validation regret이 5회 연속 정체 또는 비유한 loss 발생 |
 | P3. State Representation | 빈 항목 mask와 상단 합계가 이후 항목 가치와 보너스의 문턱을 구분 | DP 모방에서 mask, capped upper total, rerolls remaining을 같은 label에서 제거 또는 추가 | legal mask와 Target을 고정. mask를 입력에서 뺀 경우에도 합법성 필터는 유지 | **새 학습**. Seed당 10k Step, GPU 1개 | DP action regret, bonus 근처와 후반부의 Total Score | full state가 ablation보다 낮은 regret과 게임 승격 기준 달성 | 각 feature가 필요한 상태에서도 개선이 없으면 표현 또는 샘플링 재검토 |
-| P3. Action Space | histogram hold와 기록 action을 분리하면 중복 없이 전체 턴을 제어 | 최대 31개 proper hold와 최대 12개 기록을 별도 후보로 채점. 위치 기반 31개 재굴림과 비교 | 같은 DP label, state, 모든 규칙과 mask, 공통 tie-break | **새 학습**. Seed당 10k Step, GPU 1개 | 합법성, DP regret, p95와 후보 수 | 게임 점수 열화의 CI 하한이 −0.5점보다 높고 p95 20% 이상 감소, 또는 게임 승격 기준 | legal action 누락이나 hold의 위치 변환 오류가 한 건이라도 발생하면 중단 |
+| P3. Action Space | histogram hold와 기록 action을 분리하면 중복 없이 전체 턴을 제어 | 최대 31개 proper hold와 최대 12개 기록을 별도 후보로 채점. 위치 기반 `reroll` 31개와 비교 | 같은 DP label, state, 모든 규칙과 mask, 공통 tie-break | **새 학습**. Seed당 10k Step, GPU 1개 | 합법성, DP regret, p95와 후보 수 | 게임 점수 열화의 CI 하한이 −0.5점보다 높고 p95 20% 이상 감소, 또는 게임 승격 기준 | legal action 누락이나 hold의 위치 변환 오류가 한 건이라도 발생하면 중단 |
 | P3. Reward Function | 점수를 얻는 시점에 reward를 주면 terminal-only보다 기여를 찾기 쉬움 | Full-turn RL에서 기록 점수와 신규 bonus를 즉시 지급하거나 최종 합계만 지급. 두 조건 모두 `gamma=1` | 동일한 masked RL 구현, seed, 탐색과 transition 예산 | **새 학습**. 조건당 최대 1M Environment Step, Seed 3개, GPU 1개 | 동일 step의 Mean Score, Gradient Norm, TD Loss | 50만 step에서 sparse 대조군 대비 게임 승격 기준 | Episode reward 합이 최종 점수와 다른 경우 즉시 중단. 1M에서 차이가 없으면 종료 |
 | P4. Network Architecture | 작은 MLP도 충분하면 inference 지연을 줄일 수 있음 | 같은 층 수에서 width 64, 128, 256 비교. width가 한계일 때만 depth 비교 | 같은 DP label, batch, 초기화 규칙, feature, legal 후보 | **새 학습**. Seed당 10k Step, GPU 1개 | Gap, latency p95, 파라미터 수 | 기존 width의 게임 점수 대비 CI 하한 > −0.5점이며 p95 20% 감소, 또는 게임 승격 기준 | 256에서도 regret 개선이 0.02점 미만이면 용량 확대 종료 |
 | P4. 알고리즘 변경 | 실제 transition으로부터 학습하는 방법이 DP label 없이 얼마나 효율적인지 측정 | Masked Double DQN과 masked PPO 비교. DP imitation은 고정 외부 대조군 | 동일한 게임, reward, mask, train과 evaluation seed 및 env step. 각 알고리즘의 Gradient Step도 공개 | **새 학습**. 최대 1M Environment Step과 M5 GPU 1개, 각 3 Seed | Mean Score 대비 Environment Step과 wall time, Gap | 기존 v1의 승격 기준, 이어 같은 wall time의 imitation과 비용 비교 | 250k 간격 3회에 걸쳐 1점도 개선하지 못하거나 1M 예산 초과 |
@@ -178,6 +178,6 @@ Reroll 한도 2회, 상단 63점과 보너스 35점은 게임 규칙입니다. D
      --checkpoint artifacts/last-reroll-4h.safetensors
    ```
 
-2. 기존 `expected`를 대조군으로 두고, 제한 DP를 계산하는 CPU policy를 구현합니다. 재굴림 분기에서는 `expected`가 고른 hold 하나만 허용하고, 기록 분기에서는 열린 칸 전체를 즉시 점수와 다음 턴 가치의 합으로 비교합니다. Hold-all이 기록으로 변환되는 경우도 기록 분기에 포함합니다.
+2. 기존 `expected`를 대조군으로 두고, 제한 DP를 계산하는 CPU policy를 구현합니다. `reroll` 분기에서는 `expected`가 고른 hold 하나만 허용하고, 기록 분기에서는 열린 칸 전체를 즉시 점수와 다음 턴 가치의 합으로 비교합니다. Hold-all이 기록으로 변환되는 경우도 기록 분기에 포함합니다.
 3. `66666`, 상단 62점과 63점, 마지막 한 칸을 검산합니다. 같은 상태에서 대조군과 실험군의 기록 진입 여부와 hold가 일치하는지 확인한 뒤, 같은 난수표로 개발 2,048판을 평가합니다. seed별 총점과 행동 오류를 저장합니다.
-4. 확정된 정책으로 최종 8,192판을 평가합니다. `expected` 대비 평균 1점 이상, paired 95% CI 하한 0 초과, 불법 행동 0건이면 즉시 기록과 재굴림을 함께 비교하는 다음 실험으로 진행합니다. [제한 DP와 평가 절차](scorecard-dataset.md#실험-1과-실험-2)
+4. 확정된 정책으로 최종 8,192판을 평가합니다. `expected` 대비 평균 1점 이상, paired 95% CI 하한 0 초과, 불법 행동 0건이면 바로 기록하는 행동과 더 굴리는 행동을 비교하는 다음 실험으로 진행합니다. [제한 DP와 평가 절차](scorecard-dataset.md#실험-1과-실험-2)

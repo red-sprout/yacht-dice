@@ -19,23 +19,28 @@ ROOT = Path("artifacts/yacht-dp-comparison")
 OUT = Path(__file__).resolve().parent
 FIGURES = OUT.parent.parent / "figures"
 
+ACCENT = "#244d75"
+NEUTRAL = "#626d78"
+MUTED = "#a4abb2"
+OBJECTIVES = {"mean": "mean-dp", "250": "250-dp", "280": "280-dp"}
+
 POLICIES = {
-    "expected": ("기존 기대 점수", "#687588", "-."),
-    "last-reroll-v1": ("마지막 재굴림 v1", "#8d6b62", "--"),
-    "last-reroll-4h": ("마지막 재굴림 4시간", "#a08893", ":"),
-    "imitation-20000": ("DP 모방 2만 회", "#677aaa", "--"),
-    "imitation-40000": ("DP 모방 4만 회", "#70489e", "-"),
-    "imitation-80000": ("DP 모방 8만 회", "#a23573", "--"),
-    "mean-dp": ("평균 DP", "#125fbb", "-"),
-    "250-dp": ("250점 DP", "#007b70", "-"),
-    "280-dp": ("280점 DP", "#ab491a", "-"),
+    "expected": ("기대 점수 기준선", "-."),
+    "last-reroll-v1": ("Last-reroll v1", (0, (1, 2))),
+    "last-reroll-4h": ("Last-reroll 4시간", (0, (6, 2, 1, 2))),
+    "imitation-20000": ("DP 모방 2만 회", (0, (3, 2))),
+    "imitation-40000": ("DP 모방 4만 회", (0, (8, 3))),
+    "imitation-80000": ("DP 모방 8만 회", (0, (3, 1, 1, 1))),
+    "mean-dp": ("평균 DP", "-"),
+    "250-dp": ("250점 DP", "--"),
+    "280-dp": ("280점 DP", ":"),
 }
 CATEGORY_LABELS = {
     "YACHT": "요트",
-    "FIVES": "파이브",
-    "TWOS": "투",
-    "FOUR_OF_A_KIND": "포카인드",
-    "FULL_HOUSE": "풀하우스",
+    "FIVES": "펜타",
+    "TWOS": "듀얼",
+    "FOUR_OF_A_KIND": "포커",
+    "FULL_HOUSE": "풀 하우스",
 }
 
 
@@ -195,7 +200,9 @@ def distribution(raw):
     for ax, low, high in zip(axes, (40, 220), (300, 292), strict=True):
         tidy(ax)
         x = np.arange(low, high + 1)
-        for name, (label, color, line) in POLICIES.items():
+        for name, (label, line) in POLICIES.items():
+            highlight = name.endswith("-dp")
+            color = ACCENT if highlight else MUTED
             scores = np.sort(grouping(raw, name).ravel())
             survival = (len(scores) - np.searchsorted(scores, x)) / len(scores)
             if low == 220:
@@ -206,7 +213,7 @@ def distribution(raw):
                 where="post",
                 color=color,
                 ls=line,
-                lw=2 if name.endswith("-dp") else 1.1,
+                lw=2 if highlight else 1.1,
                 label=label,
             )
         for threshold in (250, 280):
@@ -242,7 +249,8 @@ def comparison(results):
         strict=True,
     ):
         tidy(ax, "x")
-        for index, (key, (_, color, _)) in enumerate(POLICIES.items()):
+        for index, key in enumerate(POLICIES):
+            color = ACCENT if key == OBJECTIVES[metric] else NEUTRAL
             values = results[key]
             value = values["mean"] if metric == "mean" else values[metric]["rate"] * 100
             lo, hi = (
@@ -252,7 +260,14 @@ def comparison(results):
             )
             pos = len(POLICIES) - index - 1
             ax.hlines(pos, lo, hi, color=color, linewidth=2)
-            ax.scatter(value, pos, color=color, s=32, zorder=3)
+            ax.scatter(
+                value,
+                pos,
+                color=color,
+                marker="s" if key == OBJECTIVES[metric] else "o",
+                s=32,
+                zorder=3,
+            )
             ax.annotate(
                 f"{value:.2f}" if metric == "mean" else f"{value:.2f}%",
                 (hi, pos),
@@ -271,9 +286,7 @@ def comparison(results):
     axes[0].set_xlabel("점")
     for ax in axes[1:]:
         ax.set_xlabel("달성 비율 (%)")
-    fig.suptitle(
-        "정책별 평균과 목표 달성률, 선은 95% 구간", x=0.09, ha="left", fontsize=16
-    )
+    fig.suptitle("평균 총점과 목표 달성률 (95% 구간)", x=0.09, ha="left", fontsize=16)
     save(fig, "dp-objective-results.png")
 
 
@@ -281,7 +294,7 @@ def action_label(action):
     if action["kind"] == "record":
         return f"{CATEGORY_LABELS[action['category']]} 기록"
     hold = ", ".join(map(str, action["held"]))
-    return f"{hold} 보관"
+    return f"{hold} 남기기" if hold else "모두 다시 굴리기"
 
 
 def examples(data):
@@ -299,9 +312,17 @@ def examples(data):
                 zip(actions, percentages, strict=True)
             ):
                 names = action["chosen_by"]
-                color = POLICIES[names[-1]][1]
+                highlight = OBJECTIVES[str(target)] in names
+                color = ACCENT if highlight else NEUTRAL
                 ax.hlines(index, 0, value, color=color, lw=3, alpha=0.7)
-                ax.scatter(value, index, color=color, s=50, zorder=3)
+                ax.scatter(
+                    value,
+                    index,
+                    color=color,
+                    marker="s" if highlight else "o",
+                    s=50,
+                    zorder=3,
+                )
                 ax.annotate(
                     f"{value:.2f}%",
                     (value, index),
@@ -337,9 +358,7 @@ def examples(data):
                 pad=8,
                 fontsize=11,
             )
-    fig.suptitle(
-        "같은 상태에서 달라진 보관과 기록 선택", x=0.14, ha="left", fontsize=16
-    )
+    fig.suptitle("같은 주사위, 달라진 선택", x=0.14, ha="left", fontsize=16)
     save(fig, "dp-objective-decisions.png")
 
 

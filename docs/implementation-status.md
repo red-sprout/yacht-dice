@@ -6,7 +6,7 @@
 | --- | --- |
 | 1–3 | 완료. 1인 12턴 게임과 점수 미리보기에 컴퓨터 상대 모드, 총점 비교, 무승부 판정 추가. `tests/test_game.py`와 `tests/test_cli.py`에서 확인. |
 | 4–5 | 완료. 규칙 기반 상대와 기대 점수 기반 상대, 같은 시드로 실행하는 평가 도구 구현. `tests/test_agents.py`에서 완주, 재현성, 평가 출력 확인. |
-| 6 | 완료. 기존 체크포인트와 새 체크포인트를 불러와 마지막 재굴림에만 사용. Apple M5에서 학습과 MLX 상대 터미널 완주, 256판 비교 실행. |
+| 6 | 완료. 기존 checkpoint와 새 checkpoint를 불러와 한 번 더 굴릴 수 있을 때 남길 주사위를 고르는 데 사용. Apple M5에서 학습과 MLX 상대 터미널 완주, 256판 비교 실행. |
 | 7 | MacBook과 Dell의 새 기본 환경에서 Ruff와 테스트 32개 통과. `act`에서도 테스트 32개 통과. 첫 버전 커밋 `5aad6ba`의 [GitHub Actions](https://github.com/red-sprout/yacht-dice/actions/runs/49140745787) 성공. |
 | 8 | 완료. README에 설치, 플레이, 규칙, 선택형 학습과 평가 명령 기록. |
 
@@ -16,7 +16,7 @@
 - MacBook 학습 결과 `artifacts/v1-training.json`, MacBook과 Dell 평가 결과 `artifacts/v1-evaluation-mac.json`과 `artifacts/v1-evaluation-dell.json`
 - MLX 상대 완주 출력 `artifacts/v1-mlx-game.txt`, 로컬 워크플로 출력 `artifacts/v1-actions.log`
 
-위 경로에 결과가 있으면 먼저 내용을 확인합니다. 학습과 평가는 체크포인트나 정책을 바꿨거나 필요한 결과 파일이 없을 때 실행합니다. 명령은 [README](../README.md)에 있습니다. Dell은 `dell` SSH 별칭과 `~/.local/bin/uv`로 접근하며, 터미널 앱은 각 기기에서 직접 실행합니다.
+위 경로에 결과가 있으면 먼저 내용을 확인합니다. 학습과 평가는 checkpoint나 정책을 바꿨거나 필요한 결과 파일이 없을 때 실행합니다. 명령은 [README](../README.md)에 있습니다. Dell은 `dell` SSH 별칭과 `~/.local/bin/uv`로 접근하며, 터미널 앱은 각 기기에서 직접 실행합니다.
 
 로컬 CI는 `act push -j check -P ubuntu-latest=node:24-bookworm --container-architecture linux/arm64 --pull=false`로 실행했습니다. GitHub에서 확인한 기존 실행은 [CI 49136652981](https://github.com/red-sprout/yacht-dice/actions/runs/49136652981)입니다.
 
@@ -35,10 +35,10 @@
 
 ## 4시간 추가 학습
 
-2026년 12월 14일 02시 31분부터 06시 31분까지 Apple M5 GPU에서 `last-reroll-v1.safetensors`를 이어서 학습했습니다. 학습 루프에서 14,400.0012초 동안 2,457,543에폭을 완료했습니다. 기존 40에폭 비교 실험의 가중치와 결과는 그대로 보관합니다.
+2026년 12월 14일 02시 31분부터 06시 31분까지 Apple M5 GPU에서 `last-reroll-v1.safetensors`를 이어서 학습했습니다. 학습 루프에서 14,400.0012초 동안 2,457,543에폭을 완료했습니다. 기존 40에폭 비교 실험의 가중치와 결과는 그대로 남깁니다.
 
-같은 시드 256개에서 시작 가중치는 평균 160.01점, 최종 가중치는 평균 155.12점을 기록했습니다. 추가 학습 모델은 시작 모델과 비교해 64승, 113패, 79무였습니다. 별도로 보관한 검증 굴림에서도 최적 보관 대비 평균 손실이 0.1181점에서 0.2415점으로 늘었습니다. README의 첫 플레이 예제는 평균 점수가 더 높았던 시작 가중치를 사용합니다.
+같은 시드 256개에서 시작 가중치는 평균 160.01점, 최종 가중치는 평균 155.12점을 기록했습니다. 추가 학습 모델은 시작 모델과 비교해 64승, 113패, 79무였습니다. 별도로 보관한 검증 굴림에서도 validation regret이 0.1181점에서 0.2415점으로 늘었습니다. README의 첫 플레이 예제는 평균 점수가 더 높았던 시작 가중치를 사용합니다.
 
-최종 가중치 `artifacts/last-reroll-4h.safetensors`로 시드 `86`의 터미널 대전을 끝까지 실행했습니다. 자세한 결과는 `artifacts/last-reroll-4h-evaluation.json`, 학습 로그는 `artifacts/last-reroll-4h-training.jsonl`, 대전 출력은 `artifacts/last-reroll-4h-game.txt`에 있습니다. 실행 정보는 `artifacts/last-reroll-4h-process.json`, 재개용 모델과 옵티마이저 상태는 `artifacts/last-reroll-4h-state.safetensors`에 보관합니다. 이 기록이 있으면 같은 4시간 실험을 다시 시작할 필요가 없습니다.
+최종 가중치 `artifacts/last-reroll-4h.safetensors`로 시드 `86`의 터미널 대전을 끝까지 실행했습니다. 자세한 결과는 `artifacts/last-reroll-4h-evaluation.json`, 학습 로그는 `artifacts/last-reroll-4h-training.jsonl`, 대전 출력은 `artifacts/last-reroll-4h-game.txt`에 있습니다. 실행 정보는 `artifacts/last-reroll-4h-process.json`, 재개용 모델과 옵티마이저 상태는 `artifacts/last-reroll-4h-state.safetensors`에 남깁니다. 이 기록이 있으면 같은 4시간 실험을 다시 시작할 필요가 없습니다.
 
-굴림 수, 학습률, 확정 점수 계산을 따로 바꿨을 때의 결과는 [마지막 재굴림 모델의 4시간 추가 학습 진단](mlx-training-diagnosis.md)에 정리했습니다.
+굴림 수, 학습률, 확정 점수 계산을 따로 바꿨을 때의 결과는 [Last-reroll 모델의 4시간 추가 학습 진단](mlx-training-diagnosis.md)에 정리했습니다.
