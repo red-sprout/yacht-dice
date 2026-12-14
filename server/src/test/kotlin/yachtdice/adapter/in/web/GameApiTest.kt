@@ -18,8 +18,6 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.nio.file.Files
-import java.nio.file.Path
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.test.assertEquals
@@ -148,7 +146,15 @@ class GameApiTest {
             else -> listOf("DRAW", "DRAW")
         }
         assertEquals(expected, outcomes)
-        assertEquals(before + 1, Files.readAllLines(matchFile).count { it.isNotBlank() })
+
+        // Every agent step is one decision of the average DP, all in time and legal.
+        val stats = call("GET", "/api/decisions/stats").second.items()
+            .single { it["agentId"].asString() == "mean-dp" }
+        assertTrue(stats["decisions"].asInt() >= 12)
+        assertEquals(0, stats["fallbacks"].asInt())
+        assertEquals(0, stats["timeouts"].asInt())
+        assertEquals(0, stats["invalidActions"].asInt())
+        assertTrue(stats["p95Ms"].asDouble() in stats["p50Ms"].asDouble()..stats["maxMs"].asDouble())
     }
 
     @Test
@@ -180,12 +186,11 @@ class GameApiTest {
     }
 
     companion object {
-        private val matchFile: Path = Files.createTempDirectory("yacht-matches").resolve("matches.jsonl")
-
         @JvmStatic
         @DynamicPropertySource
         fun properties(registry: DynamicPropertyRegistry) {
-            registry.add("yacht.match-file") { matchFile.toString() }
+            registry.add("spring.datasource.url") { "jdbc:h2:mem:game-api;DB_CLOSE_DELAY=-1" }
+            registry.add("yacht.import-match-file") { "" }
         }
     }
 }

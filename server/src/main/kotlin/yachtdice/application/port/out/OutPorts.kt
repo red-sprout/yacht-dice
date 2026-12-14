@@ -1,5 +1,6 @@
 package yachtdice.application.port.out
 
+import yachtdice.domain.decision.DecisionLog
 import yachtdice.domain.game.Category
 import yachtdice.domain.game.DiceTape
 import yachtdice.domain.game.Game
@@ -12,8 +13,15 @@ interface GameRepository {
 }
 
 interface MatchRecordRepository {
+    /** Stores a finished match. A match already stored under the same game id is left as it is. */
     fun append(record: MatchRecord)
     fun list(): List<MatchRecord>
+}
+
+/** Every AI decision with its time and whether the fallback moved instead. */
+interface DecisionLogRepository {
+    fun append(log: DecisionLog)
+    fun list(): List<DecisionLog>
 }
 
 /** Turns a game seed into the dice every seat of that game will read. */

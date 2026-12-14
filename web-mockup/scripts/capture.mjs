@@ -131,7 +131,7 @@ try {
   await scene('web-mockup-records.png', desktop, seed, `
     await setupGame(1, 0); await startGame(); await playHuman();
     await setupGame(3, 1); await startGame(); await playHuman();
-    await menu('모니터링'); await tab('경기 기록'); await until(() => document.querySelector('#games-title'))`)
+    await menu('모니터링'); await tab('경기 기록'); await until(() => document.querySelector('#decisions-title'))`, { fullPage: true })
   await scene('web-mockup-mobile-setup.png', phone, seed, `await setupGame(2, 1)`)
   await scene('web-mockup-mobile-game.png', phone, seed, `
     await setupGame(4, 2); await startGame(); await playHuman(4);

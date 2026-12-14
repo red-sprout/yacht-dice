@@ -43,8 +43,10 @@ Start the game server. It builds the average DP tables and loads the
 imitation model in about a second, then listens on <http://127.0.0.1:8080>. The 250-point and 280-point DP tables take
 220 MB more and about 25 seconds on the MacBook or a minute on the Dell to
 build; the server builds them in the background and lists those two AIs once
-they are ready. Finished matches are appended to `server/data/matches.jsonl`. Stop it
-with Ctrl+C.
+they are ready. Games, finished matches and every AI decision are stored in the
+H2 database file `server/data/yacht-dice.mv.db`, so a game in progress carries on
+after a restart. Flyway creates the tables on first start, and matches from an
+older `server/data/matches.jsonl` are copied in once. Stop it with Ctrl+C.
 
 ```sh
 server/gradlew -p server bootRun
@@ -95,7 +97,8 @@ Python DP, the 250-point and 280-point DP with values exported from the C++
 oracle, the imitation model with values exported from MLX and the rule-based
 player with moves exported from Python, replay the 8,192 evaluation seeds for
 all five, check the
-rules on the domain model, and play full games through the HTTP API. They need
+rules on the domain model, rebuild stored games after a restart, check the
+decision time limit and fallback, and play full games through the HTTP API. They need
 about 2 GB of memory and take about a minute.
 
 To serve the built web app instead of the dev server, run the preview server.
@@ -110,18 +113,18 @@ root.
 
 ```sh
 server/gradlew -p server bootJar
-java -jar server/build/libs/yacht-dice-server-0.1.0.jar --yacht.match-file=server/data/matches.jsonl
+java -jar server/build/libs/yacht-dice-server-0.1.0.jar --spring.datasource.url=jdbc:h2:file:./server/data/yacht-dice --yacht.import-match-file=server/data/matches.jsonl
 ```
 
 ### Screenshots and reference data
 
 The screenshots in `docs/figures/web-mockup-*.png` are not regenerated in CI.
-To redraw them, start the server with an empty match file and the web app, then
+To redraw them, start the server with an empty in-memory database and the web app, then
 run the capture script in a third terminal. It uses Google Chrome in its default
 macOS location. Set `CHROME` to the Chrome binary on other systems.
 
 ```sh
-server/gradlew -p server bootRun --args="--yacht.match-file=/tmp/yacht-capture.jsonl"
+server/gradlew -p server bootRun --args="--spring.datasource.url=jdbc:h2:mem:capture;DB_CLOSE_DELAY=-1 --yacht.import-match-file="
 node web-mockup/scripts/capture.mjs http://127.0.0.1:4173
 ```
 

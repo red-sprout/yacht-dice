@@ -6,6 +6,7 @@ enum class EventKind { ROLL, REROLL, RECORD }
 
 /** One change to the dice or the scorecard, kept in the order it happened. */
 data class TurnEvent(
+    val at: Instant,
     val seatIndex: Int,
     val turn: Int,
     val kind: EventKind,
@@ -75,7 +76,7 @@ class Game private constructor(
         val turnIndex = cards[currentSeatIndex].filledCount
         dice = dice.mapIndexed { i, face -> if (i + 1 in positions) tape.face(turnIndex, stage, i + 1) else face }
         rerollsLeft -= 1
-        log += TurnEvent(currentSeatIndex, turnIndex + 1, EventKind.REROLL, dice, positions.sorted(),
+        log += TurnEvent(now, currentSeatIndex, turnIndex + 1, EventKind.REROLL, dice, positions.sorted(),
             decisionNanos = (actor as? Actor.Agent)?.decisionNanos)
         version += 1
         touch(now)
@@ -88,7 +89,7 @@ class Game private constructor(
 
         val option = card.option(category, dice)
         cards[currentSeatIndex] = card.record(category, option.points)
-        log += TurnEvent(currentSeatIndex, card.filledCount + 1, EventKind.RECORD, dice,
+        log += TurnEvent(now, currentSeatIndex, card.filledCount + 1, EventKind.RECORD, dice,
             category = category, points = option.points, bonus = option.additionalBonus,
             decisionNanos = (actor as? Actor.Agent)?.decisionNanos)
         version += 1
@@ -97,7 +98,7 @@ class Game private constructor(
             finishedAt = now
         } else {
             currentSeatIndex = (currentSeatIndex + 1) % seats.size
-            startTurn()
+            startTurn(now)
         }
         touch(now)
         return option
@@ -130,11 +131,17 @@ class Game private constructor(
         if (!allowed) throw GameRuleException(RuleError.NOT_YOUR_TURN)
     }
 
-    private fun startTurn() {
+    private fun startTurn(now: Instant) {
         val turnIndex = cards[currentSeatIndex].filledCount
         dice = (1..Rules.DICE_COUNT).map { tape.face(turnIndex, 0, it) }
         rerollsLeft = Rules.REROLLS_PER_TURN
-        log += TurnEvent(currentSeatIndex, turnIndex + 1, EventKind.ROLL, dice)
+        log += TurnEvent(now, currentSeatIndex, turnIndex + 1, EventKind.ROLL, dice)
+    }
+
+    /** The actor that sent a stored command, for replay. */
+    private fun actorOf(event: TurnEvent): Actor = when (val controller = seats[event.seatIndex].controller) {
+        Controller.Human -> Actor.Human
+        is Controller.Agent -> Actor.Agent(controller.agentId, event.decisionNanos ?: 0)
     }
 
     private var updated: Instant = createdAt
@@ -145,7 +152,24 @@ class Game private constructor(
         fun start(id: String, seed: Long, seats: List<Seat>, tape: DiceTape, now: Instant): Game {
             require(seats.size in 1..Rules.MAX_SEATS) { "A game has 1 to ${Rules.MAX_SEATS} seats." }
             require(seats.mapIndexed { i, seat -> seat.index == i }.all { it }) { "Seats must be indexed in order." }
-            return Game(id, seed, seats, tape, now).also { it.startTurn() }
+            return Game(id, seed, seats, tape, now).also { it.startTurn(now) }
+        }
+
+        /**
+         * Rebuilds a stored game by replaying its rerolls and records on the seed's tape. The rules
+         * run again on every command, and the replayed events must equal the stored ones.
+         */
+        fun restore(id: String, seed: Long, seats: List<Seat>, tape: DiceTape, createdAt: Instant, events: List<TurnEvent>): Game {
+            val game = start(id, seed, seats, tape, createdAt)
+            for (event in events) {
+                when (event.kind) {
+                    EventKind.ROLL -> Unit
+                    EventKind.REROLL -> game.reroll(game.actorOf(event), event.positions, game.version, event.at)
+                    EventKind.RECORD -> game.record(game.actorOf(event), checkNotNull(event.category), game.version, event.at)
+                }
+            }
+            check(game.log == events) { "The stored events of game $id do not replay on its dice tape." }
+            return game
         }
     }
 }

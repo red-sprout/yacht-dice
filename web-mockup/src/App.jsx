@@ -494,7 +494,7 @@ function OperationsTable() {
         <td>{measured(row.invalid, '건')}</td>
       </tr>)}</tbody>
     </table></div>
-    <SourceLine>기록 없음은 측정하지 않았다는 뜻이고 0건과 다릅니다. 실제 앱에서는 결정마다 policy 버전, 응답 시간, timeout, fallback, action masking 결과를 저장합니다.</SourceLine>
+    <SourceLine>기록 없음은 측정하지 않았다는 뜻이고 0건과 다릅니다. 이 표는 공통 시드 평가 결과이고, 실제 경기에서 잰 latency, timeout, fallback, Invalid actions는 경기 기록 탭의 AI 결정 기록에 있습니다.</SourceLine>
   </section>
 }
 
@@ -558,7 +558,7 @@ function Benchmark({ openCase }) {
 
 const outcomeLabel = { WIN: '승', DRAW: '무', LOSS: '패' }
 
-function LiveStats({ matches, agents, error, onNew }) {
+function LiveStats({ matches, decisions, agents, error, onNew }) {
   const [size, setSize] = useState('all')
   const [lineup, setLineup] = useState('all')
   const [rules, setRules] = useState('all')
@@ -578,7 +578,7 @@ function LiveStats({ matches, agents, error, onNew }) {
   const groups = [...new Set(['사람', ...agents.map(agent => agent.name), ...entries.map(entry => entry.group)])]
     .filter(group => entries.some(entry => entry.group === group))
   return <>
-    <SourceLine>출처: 게임 서버의 경기 기록(server/data/matches.jsonl). 끝까지 마친 게임만 남고, AI 자리에는 둔 policy 버전이 함께 남습니다.</SourceLine>
+    <SourceLine>출처: 게임 서버 DB(server/data/yacht-dice.mv.db)의 경기 기록과 AI 결정 기록. 끝까지 마친 게임만 경기 기록에 남고, AI 자리에는 둔 policy 버전이 함께 남습니다.</SourceLine>
     <section className="card monitor-card" aria-labelledby="live-title">
       <div className="card-head"><div><h2 id="live-title">경기 기록</h2>
         <p>끝낸 게임 {matches.length}판 · 대전 {versus.length}판 · 점수 도전 {solo}판(승률 제외)</p></div>
@@ -619,7 +619,28 @@ function LiveStats({ matches, agents, error, onNew }) {
             <td>{match.seed}</td><td>{versions.length ? versions.join(', ') : '—'}</td></tr>
         })}</tbody></table></div> : <p className="empty">끝낸 게임이 없습니다.</p>}
     </section>
+    <DecisionStats decisions={decisions} agentName={agentName} />
   </>
+}
+
+// Measured on the game server for every AI decision in real games, including unfinished ones.
+function DecisionStats({ decisions, agentName }) {
+  const ms = value => `${value < 10 ? value.toFixed(2) : number(Math.round(value))} ms`
+  const rate = (count, total) => `${percent(count / total, 1)} (${number(count)}건)`
+  return <section className="card monitor-card" aria-labelledby="decisions-title">
+    <div className="card-head"><div><h2 id="decisions-title">AI 결정 기록</h2>
+      <p>실제 경기에서 AI가 둔 결정 {number(decisions.reduce((sum, row) => sum + row.decisions, 0))}개 · 끝나지 않은 게임 포함</p></div></div>
+    {decisions.length ? <div className="table-wrap"><table className="data-table decision-table">
+      <thead><tr><th scope="col">AI · policy 버전</th><th scope="col">결정 수</th><th scope="col">p50 latency</th><th scope="col">p95 latency</th>
+        <th scope="col">최대</th><th scope="col">Timeout rate</th><th scope="col">Fallback rate</th><th scope="col">Invalid actions</th></tr></thead>
+      <tbody>{decisions.map(row => <tr key={`${row.agentId} ${row.policyVersion}`}>
+        <th scope="row">{agentName(row.agentId)}<small>{row.policyVersion}</small></th>
+        <td>{number(row.decisions)}</td><td>{ms(row.p50Ms)}</td><td>{ms(row.p95Ms)}</td><td>{ms(row.maxMs)}</td>
+        <td>{rate(row.timeouts, row.decisions)}</td><td>{rate(row.fallbacks, row.decisions)}</td><td>{number(row.invalidActions)}건</td>
+      </tr>)}</tbody></table></div>
+      : <p className="empty">아직 AI 결정이 없습니다. AI 자리가 있는 게임을 진행하면 여기에 쌓입니다.</p>}
+    <SourceLine>latency는 서버가 AI에 상태를 넘긴 뒤 답을 받기까지의 시간이고, p50과 p95는 실제 결정 시간 중 하나입니다(nearest-rank). 기본 제한 1초 안에 답하지 않은 결정은 timeout, 규칙에 어긋난 행동은 Invalid action으로 셉니다. 이 두 경우와 AI 오류에서는 규칙 기반 AI가 대신 두고, 이를 fallback으로 셉니다.</SourceLine>
+  </section>
 }
 
 // Zero stays a plain 0; small probability gaps keep three decimals.
@@ -698,14 +719,14 @@ function Replay({ id, setId }) {
 
 const monitorTabs = [['bench', 'AI 평가'], ['replay', 'AI 선택 보기'], ['live', '경기 기록']]
 
-function Monitor({ tab, setTab, matches, agents, matchError, onNew, caseId, setCaseId }) {
+function Monitor({ tab, setTab, matches, decisions, agents, matchError, onNew, caseId, setCaseId }) {
   const openCase = id => { setCaseId(id); setTab('replay'); window.scrollTo(0, 0) }
   return <>
     <div className="page-heading"><div><h1>모니터링</h1></div></div>
     <div className="monitor-tabs" role="tablist" aria-label="모니터링">{monitorTabs.map(([id, title]) =>
       <button key={id} role="tab" aria-selected={tab === id} id={`tab-${id}`} aria-controls="monitor-panel" onClick={() => setTab(id)}>{title}</button>)}</div>
     <div id="monitor-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="monitor-panel">
-      {tab === 'bench' ? <Benchmark openCase={openCase} /> : tab === 'live' ? <LiveStats matches={matches} agents={agents} error={matchError} onNew={onNew} />
+      {tab === 'bench' ? <Benchmark openCase={openCase} /> : tab === 'live' ? <LiveStats matches={matches} decisions={decisions} agents={agents} error={matchError} onNew={onNew} />
         : <Replay id={caseId} setId={setCaseId} />}
     </div>
   </>
@@ -745,6 +766,7 @@ function App() {
   const [agents, setAgents] = useState([])
   const [offline, setOffline] = useState(false)
   const [matches, setMatches] = useState([])
+  const [decisions, setDecisions] = useState([])
   const [matchError, setMatchError] = useState(null)
   const seedCounter = useRef(urlSeed)
   const gameRef = useRef(null)
@@ -758,13 +780,15 @@ function App() {
   useEffect(() => { if (dialog === 'setup') loadAgents() }, [dialog, loadAgents])
   useEffect(() => {
     loadAgents()
-    // After a reload, continue the game this tab was showing. The server keeps it while it runs.
+    // After a reload, continue the game this tab was showing. The server keeps it in its database.
     const id = sessionStorage.getItem(gameKey)
     if (id) api.game(id).then(setGame).catch(() => sessionStorage.removeItem(gameKey))
   }, [])
   useEffect(() => { if (game) sessionStorage.setItem(gameKey, game.id) }, [game])
   const loadMatches = useCallback(() => {
-    api.matches().then(list => { setMatches(list); setMatchError(null) }).catch(() => setMatchError(serverHint))
+    Promise.all([api.matches(), api.decisionStats()])
+      .then(([list, stats]) => { setMatches(list); setDecisions(stats); setMatchError(null) })
+      .catch(() => setMatchError(serverHint))
   }, [])
   useEffect(() => { if (menu === 'monitor') loadMatches() }, [menu, loadMatches])
 
@@ -831,7 +855,7 @@ function App() {
         {menu === 'game'
           ? <GamePage {...{ game, held, setHeld, selection, setSelection, act, busy, message, offline }} openSetup={() => { setSetupError(null); setDialog('setup') }}
             openRecords={() => { setTab('live'); selectMenu('monitor') }} />
-          : <Monitor {...{ tab, setTab, matches, agents, caseId, setCaseId }} matchError={matchError}
+          : <Monitor {...{ tab, setTab, matches, decisions, agents, caseId, setCaseId }} matchError={matchError}
             onNew={() => { selectMenu('game'); setDialog('setup') }} />}
       </div>
     </main>

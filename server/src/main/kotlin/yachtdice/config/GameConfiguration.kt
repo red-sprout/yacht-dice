@@ -1,8 +1,11 @@
 package yachtdice.config
 
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.ApplicationRunner
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.support.TransactionTemplate
 import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.agent.CombinedAgentPolicy
 import yachtdice.adapter.out.agent.ImitationAgentPolicy
@@ -10,14 +13,19 @@ import yachtdice.adapter.out.agent.MeanDpAgentPolicy
 import yachtdice.adapter.out.agent.RuleBasedAgentPolicy
 import yachtdice.adapter.out.agent.TargetDpAgentPolicy
 import yachtdice.adapter.out.dice.PythonDiceTapeSource
-import yachtdice.adapter.out.persistence.InMemoryGameRepository
-import yachtdice.adapter.out.persistence.JsonLinesMatchRecordRepository
+import yachtdice.adapter.out.persistence.JdbcDecisionLogRepository
+import yachtdice.adapter.out.persistence.JdbcGameRepository
+import yachtdice.adapter.out.persistence.JdbcMatchRecordRepository
+import yachtdice.adapter.out.persistence.JsonLinesMatchImporter
 import yachtdice.application.port.out.AgentPolicyPort
+import yachtdice.application.port.out.DiceTapeSource
+import yachtdice.application.port.out.MatchRecordRepository
 import yachtdice.application.port.out.SeedSource
 import yachtdice.application.service.GameService
 import java.nio.file.Path
 import java.security.SecureRandom
 import java.time.Clock
+import java.time.Duration
 
 /** Wires the ports to their adapters. The domain and application code have no Spring types. */
 @Configuration
@@ -43,18 +51,39 @@ class GameConfiguration {
     }
 
     @Bean
+    fun diceTapeSource(): DiceTapeSource = PythonDiceTapeSource()
+
+    @Bean
+    fun matchRecordRepository(jdbc: JdbcClient, transactions: TransactionTemplate): MatchRecordRepository =
+        JdbcMatchRecordRepository(jdbc, transactions)
+
+    /** Copies matches from the JSON Lines file earlier versions kept, skipping ones already stored. */
+    @Bean
+    fun importMatches(
+        @Value("\${yacht.import-match-file:}") file: String,
+        mapper: JsonMapper,
+        matches: MatchRecordRepository,
+    ) = ApplicationRunner { if (file.isNotBlank()) JsonLinesMatchImporter(Path.of(file), mapper, matches).run() }
+
+    @Bean
     fun gameService(
         agents: AgentPolicyPort,
         seeds: SeedSource,
         clock: Clock,
-        mapper: JsonMapper,
-        @Value("\${yacht.match-file}") matchFile: String,
+        jdbc: JdbcClient,
+        transactions: TransactionTemplate,
+        tapes: DiceTapeSource,
+        matches: MatchRecordRepository,
+        @Value("\${yacht.agent.timeout-ms:1000}") timeoutMs: Long,
     ) = GameService(
-        games = InMemoryGameRepository(),
-        matches = JsonLinesMatchRecordRepository(Path.of(matchFile), mapper),
-        tapes = PythonDiceTapeSource(),
+        games = JdbcGameRepository(jdbc, transactions, tapes),
+        matches = matches,
+        tapes = tapes,
         seeds = seeds,
         agents = agents,
+        decisions = JdbcDecisionLogRepository(jdbc),
         clock = clock,
+        decisionTimeout = Duration.ofMillis(timeoutMs),
+        fallback = RuleBasedAgentPolicy::move,
     )
 }

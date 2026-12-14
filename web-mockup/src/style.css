@@ -327,3 +327,6 @@ select:disabled { color: var(--muted); background: var(--soft); }
   .case-list li { flex-direction: column; align-items: stretch; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; } }
+
+/* Short numbers and units stay on one line; the policy version column takes the rest. */
+.decision-table thead th, .decision-table td { white-space: nowrap; }

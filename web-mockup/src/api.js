@@ -25,6 +25,7 @@ async function call(path, body) {
 export const api = {
   agents: () => call('/agents'),
   matches: () => call('/matches'),
+  decisionStats: () => call('/decisions/stats'),
   start: (seats, seed) => call('/games', { seats, seed }),
   game: id => call(`/games/${id}`),
   reroll: (game, positions) => call(`/games/${game.id}/reroll`, { version: game.version, positions }),

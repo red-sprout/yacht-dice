@@ -1,6 +1,7 @@
 package yachtdice.application.port.`in`
 
 import yachtdice.application.port.out.AgentDescriptor
+import yachtdice.domain.decision.DecisionStats
 import yachtdice.domain.game.Category
 import yachtdice.domain.game.GameSnapshot
 import yachtdice.domain.match.MatchRecord
@@ -36,4 +37,9 @@ interface ListAgentsUseCase {
 
 interface ListMatchesUseCase {
     fun matches(): List<MatchRecord>
+}
+
+/** Decision times, timeouts, fallbacks and invalid actions per agent and policy version. */
+interface DecisionStatsUseCase {
+    fun decisionStats(): List<DecisionStats>
 }

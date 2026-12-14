@@ -43,5 +43,9 @@ class GameController(private val service: GameService) {
     @GetMapping("/matches")
     fun matches(): List<MatchRecord> = service.matches().asReversed()
 
+    /** Decision times and fallbacks per agent and policy version, from every stored AI decision. */
+    @GetMapping("/decisions/stats")
+    fun decisionStats() = service.decisionStats()
+
     private fun yachtdice.domain.game.GameSnapshot.view() = toView(service.agents())
 }

@@ -22,7 +22,7 @@ React 화면에서 1~4명이 사람과 AI 자리를 섞어 한 판을 끝까지 
 
 한 게임의 모든 자리는 시드에서 만든 같은 주사위 표를 씁니다. 주사위 표는 Python 평가 코드의 `dice_tape`와 같은 방식으로 턴, 굴림 단계, 주사위 위치마다 눈을 정해 둡니다. 그래서 각 참가자는 매 턴 같은 첫 굴림에서 시작하고, 같은 단계에서 같은 위치를 다시 굴리면 같은 눈이 나옵니다. 사람과 AI를 같은 주사위로 비교하려는 [규칙 문서](v1-rules.md)의 방식입니다.
 
-화면을 새로 고쳐도 서버가 진행 중인 게임을 갖고 있으므로, 이 탭에서 보던 게임을 다시 불러옵니다. 진행 중인 게임은 서버 메모리에만 있어서 서버를 다시 시작하면 사라집니다. 끝난 경기는 파일에 남습니다.
+화면을 새로 고쳐도 서버가 진행 중인 게임을 갖고 있으므로, 이 탭에서 보던 게임을 다시 불러옵니다. 게임은 서버 DB에 남으므로 서버를 다시 시작한 뒤에도 같은 턴부터 이어집니다.
 
 ### 휴대전화와 키보드
 
@@ -127,7 +127,7 @@ DP 모방 모델은 8만 회 학습한 세 모델 중 학습 시드 100의 마�
 | --- | --- | --- |
 | AI 평가 | 정책 9개의 평균 총점, 250점과 280점 이상 건수와 비율, 각각의 95% 구간, p50/p90/p99, 점수 분포, 평균 DP와 같은 판끼리 비교한 차이, Action regret와 응답 지표 | [`summary.json`](analysis/yacht-dp/summary.json), [`scores.csv.gz`](analysis/yacht-dp/scores.csv.gz), 표에 적은 문서 |
 | AI 선택 보기 | 실제로 선택이 갈린 세 상태의 주사위, 턴, 남은 다시 굴리기, 현재 총점, 상단 합계, 빈칸과 AI별 선택, 행동별 기대 총점, 두 목표의 달성 확률, regret | `summary.json`의 `examples` |
-| 경기 기록 | 사람과 AI 종류별 참가, 승, 무, 패, 승률과 최근 경기 목록. 경기마다 시드, 규칙 버전, policy 버전 | 서버의 `/api/matches`, 기본 파일은 `server/data/matches.jsonl` |
+| 경기 기록 | 사람과 AI 종류별 참가, 승, 무, 패, 승률과 최근 경기 목록. 경기마다 시드, 규칙 버전, policy 버전. AI 결정 기록에는 AI와 policy 버전별 결정 수, p50·p95·최대 latency, Timeout rate, Fallback rate, Invalid actions | 서버의 `/api/matches`와 `/api/decisions/stats`. 기본 DB 파일은 `server/data/yacht-dice.mv.db` |
 
 ![AI 평가 첫 화면. 핵심 지표, 정책 비교, 선택이 갈린 장면](figures/web-mockup-monitor.png)
 
@@ -155,8 +155,8 @@ Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 
 | --- | --- | --- |
 | Domain | `domain.game`, `domain.match` | `Game` 애그리거트가 자리(`Seat`), 점수표(`Scorecard`), 주사위 표(`DiceTape`), 차례, 남은 다시 굴리기, 이벤트 기록을 갖습니다. 합법 행동, 점수와 새로 받는 보너스, 종료, 공동 순위와 승패를 판정합니다. 명령을 받을 때마다 `version`이 1씩 오르고, 다른 버전을 적은 명령은 거절합니다. 규칙 버전은 `yacht-v1`입니다. |
 | Application | `application` | 유스케이스(`StartGame`, `GetGame`, `Reroll`, `RecordScore`, `PlayAgentStep`, `ListAgents`, `ListMatches`)를 `GameService`가 구현합니다. 명령은 게임별 잠금 안에서 실행하고, 마지막 칸이 채워지는 명령에서만 경기 기록을 한 번 남깁니다. |
-| Outbound port | `application.port.out` | `GameRepository`, `MatchRecordRepository`, `DiceTapeSource`, `SeedSource`, `AgentPolicyPort` |
-| Outbound adapter | `adapter.out` | 메모리 게임 저장소, JSON Lines 경기 기록 파일, Python과 같은 주사위 표, 평균 DP, 고점 DP, DP 모방 모델, 규칙 기반. AI 어댑터 네 개는 `CombinedAgentPolicy`로 묶어 하나의 `AgentPolicyPort`로 연결합니다 |
+| Outbound port | `application.port.out` | `GameRepository`, `MatchRecordRepository`, `DecisionLogRepository`, `DiceTapeSource`, `SeedSource`, `AgentPolicyPort` |
+| Outbound adapter | `adapter.out` | H2 DB의 게임, 경기 기록, 결정 기록 저장소와 예전 JSON Lines 경기 파일 가져오기, Python과 같은 주사위 표, 평균 DP, 고점 DP, DP 모방 모델, 규칙 기반. AI 어댑터 네 개는 `CombinedAgentPolicy`로 묶어 하나의 `AgentPolicyPort`로 연결합니다 |
 | Inbound adapter | `adapter.in.web` | REST 컨트롤러와 오류 응답 |
 
 | API | 하는 일 |
@@ -168,10 +168,43 @@ Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 
 | `POST /api/games/{id}/record` | `version`과 기록할 칸 |
 | `POST /api/games/{id}/agent-step` | `version`. AI 차례에 그 자리의 AI가 한 번 결정 |
 | `GET /api/matches` | 끝난 경기, 최근 것부터 |
+| `GET /api/decisions/stats` | AI와 policy 버전별 결정 수, p50·p95·최대 latency(ms), timeout, 오류, Invalid actions, fallback 건수 |
 
 게임 상태에는 자리별 점수표, 상단 합계, 보너스, 총점, 현재 차례의 주사위와 남은 다시 굴리기, 빈칸별 기록 점수와 새 보너스와 기록 후 총점, 이벤트 기록, 순위가 들어 있습니다. 규칙이 허용하지 않는 명령은 422, 버전이 다른 명령은 409로 거절하며, 두 경우 모두 이유와 바뀌지 않은 게임 상태를 함께 돌려줍니다. 화면은 그 상태로 다시 그리므로, `기록`을 두 번 눌러도 점수는 한 번만 기록됩니다.
 
-AI 결정마다 걸린 시간은 이벤트 기록의 `decisionMs`에 남습니다. 모니터링의 `p95 latency`, `Timeout rate`, `Fallback rate`를 이 값으로 집계하는 일, 결정 기록을 별도 저장소(`DecisionLogRepository`)로 옮기는 일, 진행 중인 게임을 데이터베이스에 두는 일은 후속 작업입니다. 추가 학습과 배포도 후속 작업입니다.
+## DB 저장과 AI 결정 기록
+
+게임, 끝난 경기, AI 결정은 H2 파일 DB(`server/data/yacht-dice.mv.db`)에 저장합니다. H2는 서버 jar 안에서 돌아가므로 MacBook과 Dell 모두 따로 설치할 것이 없습니다. 표는 Flyway 마이그레이션 [`V1__games_matches_decisions.sql`](../server/src/main/resources/db/migration/V1__games_matches_decisions.sql)이 서버 시작 때 만들고, SQL은 다른 DB로 옮기기 쉽도록 표준 문법만 씁니다.
+
+| 표 | 내용 |
+| --- | --- |
+| `games`, `game_seats`, `game_events` | 게임마다 시드와 자리, 그리고 굴림, 다시 굴리기, 기록 이벤트를 순서대로 저장합니다. 명령이 받아들여질 때마다 새 이벤트를 같은 트랜잭션으로 더합니다. |
+| `matches`, `match_seats` | 끝난 경기와 자리별 점수, 순위, 승패, policy 버전 |
+| `decisions` | AI 결정 하나마다 게임과 버전, 자리, 턴, 주사위, 남은 다시 굴리기, 둔 행동, 걸린 시간(ns), 결과(`OK`, `TIMEOUT`, `ERROR`, `INVALID`) |
+
+게임 상태를 통째로 저장하지 않고 이벤트만 저장합니다. 서버를 다시 시작하면 저장된 시드로 주사위 표를 다시 만들고, 이벤트의 다시 굴리기와 기록을 도메인 규칙에 차례로 다시 적용해 게임을 복원합니다. 다시 적용해서 나온 이벤트가 저장된 이벤트와 하나라도 다르면 복원을 거절합니다. 진행 중인 게임은 메모리에도 두어 명령마다 DB를 다시 읽지 않습니다. 끝난 게임은 메모리에서 빼고, 요청이 오면 DB에서 다시 만듭니다. 예전 서버가 `server/data/matches.jsonl`에 남긴 경기는 시작할 때 한 번 옮기고, 이미 옮긴 경기는 건너뜁니다.
+
+AI 차례가 오면 서버는 별도 스레드에서 AI에 결정을 요청하고, 상태를 넘긴 뒤 답을 받기까지의 시간을 잽니다. 다음 세 경우에는 AI의 답 대신 규칙 기반 AI의 행동을 두고, 이를 fallback으로 셉니다. 기본 제한은 1초이며 `--yacht.agent.timeout-ms`로 바꿀 수 있습니다.
+
+| 결과 | 조건 |
+| --- | --- |
+| `TIMEOUT` | 제한 시간 안에 답하지 않음. 요청은 취소함 |
+| `ERROR` | AI가 오류를 냄. 예를 들어 서버를 다시 켠 직후 250점 DP 표가 아직 준비되지 않은 게임 |
+| `INVALID` | 규칙이 거절하는 행동을 냄. 거절된 행동은 게임을 바꾸지 않음 |
+
+`/api/decisions/stats`는 결정 기록을 AI와 policy 버전별로 묶어 결정 수, p50·p95·최대 latency, 각 결과의 건수를 돌려줍니다. p50과 p95는 nearest-rank 방식이라 실제로 걸린 결정 시간 중 하나입니다. 모니터링의 경기 기록 탭은 이 값을 `AI 결정 기록` 표로 보여 줍니다. AI 평가 탭의 Action regret와 응답 표는 공통 시드 평가 결과만 쓰므로, 실제 경기에서 잰 값과 섞지 않았습니다.
+
+| 검증 | 결과 |
+| --- | --- |
+| 재시작 후 복원(`JdbcRepositoryTest`) | 9개 명령 뒤 새 저장소로 읽은 게임이 원래 게임과 상태가 같고, 끝까지 진행한 뒤 다시 읽어도 같음 |
+| 경기 기록과 가져오기 | 같은 경기를 두 번 넣어도 한 번만 남고, JSON Lines 파일은 두 번 실행해도 새 경기만 한 번 들어감 |
+| 시간 제한과 fallback(`GameServiceTest`) | 2초 걸리는 AI는 50ms에서 `TIMEOUT`, 오류를 내는 AI는 `ERROR`, 같은 위치를 두 번 다시 굴리려는 AI는 `INVALID`로 남고, 세 경우 모두 규칙 기반 AI가 대신 둠 |
+| 집계(`DecisionStatsTest`) | 1~100ms 결정 100개의 p50 50ms, p95 95ms, 최대 100ms |
+| HTTP API | 사람과 평균 DP 24턴 뒤 평균 DP의 결정이 12개 이상이고 fallback, timeout, Invalid actions가 모두 0건 |
+| 브라우저 | 시드 2000001로 평균 DP와 DP 모방 모델의 AI끼리 대전을 시작해 3턴에서 서버를 끄고 다시 켰습니다. 화면을 새로 고치자 같은 턴부터 이어졌고, 결과는 198점 대 194점으로 공개 평가와 MLX CPU 기준값과 같았습니다. 경기 기록 탭의 AI 결정 기록에는 두 AI가 결정 35개씩, p95 latency 4.41ms와 7.10ms, fallback 0건으로 나왔습니다. |
+| Dell | 서버 테스트 35개 통과. 평균 DP 혼자 하는 게임을 5번 결정한 뒤 서버를 다시 켜자 버전 5에서 이어졌고, 198점으로 끝났습니다. |
+
+추가 학습과 배포는 후속 작업입니다.
 
 ## 실행과 확인
 
@@ -195,7 +228,7 @@ AI 결정마다 걸린 시간은 이벤트 기록의 `decisionMs`에 남습니�
 
 브라우저에서는 시드 2302로 사람과 평균 DP의 24턴을 두 번 끝까지 진행했습니다. 두 번 모두 평균 DP가 165점이었습니다. 1턴에 1번과 2번 주사위를 남기고 두 번 다시 굴리면 두 눈은 그대로였고, `0번 남음`과 함께 `다시 굴리기`가 꺼졌습니다. 2턴에는 요트에 0점을 기록했고, 3턴에는 `기록`을 연달아 두 번 눌렀습니다. 서버는 첫 요청에 200, 두 번째 요청에 409를 돌려주었고 칸은 하나만 채워졌습니다. 6턴에 화면을 새로 고치면 같은 게임, 같은 턴, 같은 점수로 이어졌습니다. 마지막 판은 사람 81점 대 평균 DP 165점이었습니다. 평균 DP는 상단 합계가 정확히 63점이라 보너스 35점을 받았고, 사람은 34점이라 보너스가 0점이었습니다. 시드 58에서 사람 둘이 같은 칸을 고르면 63점 대 63점의 공동 1위가 되고, 경기 기록에는 두 자리 모두 무승부로 남았습니다. 375px 폭에서는 가로 스크롤이 없었고, 아래 고정 줄이 마지막 문구를 가리지 않았습니다.
 
-캡처는 빈 경기 기록 파일로 띄운 서버와 웹 화면에서 다시 만듭니다. 휴대전화 캡처는 [새 게임](figures/web-mockup-mobile-setup.png), [경기](figures/web-mockup-mobile-game.png), [결과](figures/web-mockup-mobile-result.png), [AI 평가](figures/web-mockup-mobile-monitor.png), [AI 선택 보기](figures/web-mockup-mobile-replay.png)입니다.
+캡처는 빈 메모리 DB로 띄운 서버와 웹 화면에서 다시 만듭니다. [경기 기록 캡처](figures/web-mockup-records.png)에는 AI 결정 기록 표까지 들어 있습니다. 휴대전화 캡처는 [새 게임](figures/web-mockup-mobile-setup.png), [경기](figures/web-mockup-mobile-game.png), [결과](figures/web-mockup-mobile-result.png), [AI 평가](figures/web-mockup-mobile-monitor.png), [AI 선택 보기](figures/web-mockup-mobile-replay.png)입니다.
 
 ## 서버 연결 전 목업 평가
 

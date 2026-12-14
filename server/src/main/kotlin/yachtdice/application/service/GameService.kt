@@ -1,5 +1,6 @@
 package yachtdice.application.service
 
+import yachtdice.application.port.`in`.DecisionStatsUseCase
 import yachtdice.application.port.`in`.GetGameUseCase
 import yachtdice.application.port.`in`.ListAgentsUseCase
 import yachtdice.application.port.`in`.ListMatchesUseCase
@@ -10,11 +11,15 @@ import yachtdice.application.port.`in`.StartGameCommand
 import yachtdice.application.port.`in`.StartGameUseCase
 import yachtdice.application.port.out.AgentDecision
 import yachtdice.application.port.out.AgentPolicyPort
+import yachtdice.application.port.out.DecisionLogRepository
 import yachtdice.application.port.out.DecisionState
 import yachtdice.application.port.out.DiceTapeSource
 import yachtdice.application.port.out.GameRepository
 import yachtdice.application.port.out.MatchRecordRepository
 import yachtdice.application.port.out.SeedSource
+import yachtdice.domain.decision.DecisionLog
+import yachtdice.domain.decision.DecisionStats
+import yachtdice.domain.decision.DecisionStatus
 import yachtdice.domain.game.Actor
 import yachtdice.domain.game.Category
 import yachtdice.domain.game.Controller
@@ -27,7 +32,12 @@ import yachtdice.domain.game.Seat
 import yachtdice.domain.game.snapshot
 import yachtdice.domain.match.MatchRecord
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class GameNotFoundException(gameId: String) : RuntimeException("게임을 찾을 수 없습니다: $gameId")
 
@@ -39,9 +49,16 @@ class GameService(
     private val tapes: DiceTapeSource,
     private val seeds: SeedSource,
     private val agents: AgentPolicyPort,
+    private val decisions: DecisionLogRepository,
     private val clock: Clock,
+    private val decisionTimeout: Duration,
+    /** Moves for an agent whose own decision timed out, failed or broke the rules. */
+    private val fallback: (DecisionState) -> AgentDecision,
 ) : StartGameUseCase, GetGameUseCase, RerollUseCase, RecordScoreUseCase, PlayAgentStepUseCase,
-    ListAgentsUseCase, ListMatchesUseCase {
+    ListAgentsUseCase, ListMatchesUseCase, DecisionStatsUseCase {
+
+    /** Runs agent decisions so a slow one can be abandoned. Daemon threads never block shutdown. */
+    private val deciders = Executors.newCachedThreadPool { task -> Thread(task, "agent-decision").apply { isDaemon = true } }
 
     override fun start(command: StartGameCommand): GameSnapshot {
         if (command.seats.size !in 1..Rules.MAX_SEATS) {
@@ -82,15 +99,65 @@ class GameService(
         if (game.isFinished) throw GameRuleException(RuleError.GAME_FINISHED)
         val controller = game.currentSeat?.controller as? Controller.Agent
             ?: throw GameRuleException(RuleError.NOT_YOUR_TURN)
-        val state = DecisionState(game.dice, game.rerollsLeft, game.scorecard(game.currentSeatIndex))
+        val seatIndex = game.currentSeatIndex
+        val turn = game.currentTurn
+        val state = DecisionState(game.dice, game.rerollsLeft, game.scorecard(seatIndex))
         val started = System.nanoTime()
-        val decision = agents.decide(controller.agentId, state)
-        val actor = Actor.Agent(controller.agentId, System.nanoTime() - started)
-        when (decision) {
-            is AgentDecision.Record -> game.record(actor, decision.category, version, clock.instant())
-            is AgentDecision.Reroll -> game.reroll(actor, decision.positions, version, clock.instant())
+        var status = DecisionStatus.OK
+        var decision: AgentDecision? = try {
+            deciders.submit<AgentDecision> { agents.decide(controller.agentId, state) }.let { future ->
+                try {
+                    future.get(decisionTimeout.toNanos(), TimeUnit.NANOSECONDS)
+                } catch (timeout: TimeoutException) {
+                    future.cancel(true)
+                    throw timeout
+                }
+            }
+        } catch (_: TimeoutException) {
+            status = DecisionStatus.TIMEOUT
+            null
+        } catch (_: ExecutionException) {
+            status = DecisionStatus.ERROR
+            null
         }
+        val actor = Actor.Agent(controller.agentId, System.nanoTime() - started)
+        val now = clock.instant()
+        if (decision != null) {
+            try {
+                apply(game, actor, decision, version)
+            } catch (refused: GameRuleException) {
+                status = DecisionStatus.INVALID
+                decision = null
+            }
+        }
+        val played = decision ?: fallback(state).also { apply(game, actor, it, version) }
+        decisions.append(DecisionLog(
+            gameId = game.id,
+            gameVersion = version,
+            seatIndex = seatIndex,
+            turn = turn,
+            agentId = controller.agentId,
+            policyVersion = agents.find(controller.agentId)?.policyVersion ?: controller.policyVersion,
+            dice = state.dice,
+            rerollsLeft = state.rerollsLeft,
+            action = played.describe(),
+            decisionNanos = actor.decisionNanos,
+            status = status,
+            decidedAt = now,
+        ))
     }
+
+    private fun apply(game: Game, actor: Actor.Agent, decision: AgentDecision, version: Long) = when (decision) {
+        is AgentDecision.Record -> { game.record(actor, decision.category, version, clock.instant()); Unit }
+        is AgentDecision.Reroll -> game.reroll(actor, decision.positions, version, clock.instant())
+    }
+
+    private fun AgentDecision.describe(): String = when (this) {
+        is AgentDecision.Record -> "RECORD ${category.name}"
+        is AgentDecision.Reroll -> "REROLL ${positions.joinToString("")}"
+    }
+
+    override fun decisionStats(): List<DecisionStats> = DecisionStats.of(decisions.list())
 
     override fun agents() = agents.agents()
 
