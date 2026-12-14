@@ -72,6 +72,27 @@ def _rollout_batch(model, tapes) -> list[int]:
     return [game.scorecard.total for game in games]
 
 
+def evaluate_checkpoint(checkpoint, info, validation, expected_validation, test, tapes):
+    if sha256(checkpoint.read_bytes()).hexdigest() != info["sha256"]:
+        raise ValueError(f"Checkpoint is inconsistent: {checkpoint}")
+    model = build_model()
+    model.load_weights(str(checkpoint), strict=True)
+    val_metrics = validation.metrics(
+        np.array(model(mx.array(validation.features)).squeeze(-1))
+    )
+    if val_metrics != expected_validation:
+        raise ValueError(
+            f"Reloaded checkpoint did not reproduce validation: {checkpoint}"
+        )
+    test_metrics = test.metrics(np.array(model(mx.array(test.features)).squeeze(-1)))
+    totals = [
+        score
+        for batch in batched(tapes, GAMES_PER_BATCH)
+        for score in _rollout_batch(model, batch)
+    ]
+    return val_metrics, test_metrics, totals
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Compare equally budgeted DP imitators on nested training sets."
@@ -134,28 +155,11 @@ def main() -> None:
     ):
         runs = []
         for run in training["runs"]:
-            model = build_model()
             info = run["final_checkpoint"]
             checkpoint = path / info["file"]
-            if sha256(checkpoint.read_bytes()).hexdigest() != info["sha256"]:
-                raise ValueError(f"Checkpoint is inconsistent: {checkpoint}")
-            model.load_weights(str(checkpoint), strict=True)
-
-            val_metrics = validation.metrics(
-                np.array(model(mx.array(validation.features)).squeeze(-1))
+            val_metrics, test_metrics, totals = evaluate_checkpoint(
+                checkpoint, info, validation, run["final_validation"], test, tapes
             )
-            if val_metrics != run["final_validation"]:
-                raise ValueError(
-                    f"Reloaded checkpoint did not reproduce final validation: {checkpoint}"
-                )
-            test_metrics = test.metrics(
-                np.array(model(mx.array(test.features)).squeeze(-1))
-            )
-            totals = [
-                score
-                for batch in batched(tapes, GAMES_PER_BATCH)
-                for score in _rollout_batch(model, batch)
-            ]
             for row, score in zip(scores, totals, strict=True):
                 row[f"{count}_{run['seed']}"] = score
             runs.append(

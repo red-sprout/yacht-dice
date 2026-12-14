@@ -131,7 +131,9 @@ def _full_batches(rng, rows: int):
         carry = order[stop:]
 
 
-def _training_windows(rng, rows: int, fixed_steps: int | None):
+def _training_windows(
+    rng, rows: int, fixed_steps: int | None, snapshot_steps: frozenset[int]
+):
     if fixed_steps is None:
         for _ in range(MAX_EPOCHS):
             order = rng.permutation(rows).astype(np.int32)
@@ -141,8 +143,15 @@ def _training_windows(rng, rows: int, fixed_steps: int | None):
             )
     else:
         batches = _full_batches(rng, rows)
-        for start in range(0, fixed_steps, VALIDATE_EVERY_STEPS):
-            yield islice(batches, min(VALIDATE_EVERY_STEPS, fixed_steps - start))
+        boundaries = (
+            set(range(VALIDATE_EVERY_STEPS, fixed_steps, VALIDATE_EVERY_STEPS))
+            | snapshot_steps
+            | {fixed_steps}
+        )
+        start = 0
+        for stop in sorted(boundaries):
+            yield islice(batches, stop - start)
+            start = stop
 
 
 def train_seed(
@@ -151,6 +160,7 @@ def train_seed(
     output: Path,
     seed: int,
     fixed_steps: int | None,
+    snapshot_steps: frozenset[int],
 ) -> dict:
     mx.random.seed(seed)
     rng = np.random.default_rng(seed)
@@ -185,13 +195,14 @@ def train_seed(
     initial = validate()
     best = initial
     best_window = best_step = steps = exposures = 0
+    snapshots = {}
     model.save_weights(str(checkpoint))
     started = perf_counter()
     with (output / f"seed-{seed}-metrics.jsonl").open("w", encoding="utf-8") as log:
         unit = "epoch" if fixed_steps is None else "window"
         print(json.dumps({unit: 0, "step": 0, "validation": initial}), file=log)
         for window, batches in enumerate(
-            _training_windows(rng, len(x), fixed_steps), 1
+            _training_windows(rng, len(x), fixed_steps, snapshot_steps), 1
         ):
             for batch in batches:
                 indices = mx.array(batch)
@@ -206,6 +217,15 @@ def train_seed(
                 file=log,
                 flush=True,
             )
+            if steps in snapshot_steps:
+                path = output / f"seed-{seed}-step-{steps}.safetensors"
+                model.save_weights(str(path))
+                snapshots[steps] = {
+                    "file": path.name,
+                    "sha256": sha256(path.read_bytes()).hexdigest(),
+                    "validation": current,
+                    "row_exposures": exposures,
+                }
             if current["mean_regret"] < best["mean_regret"]:
                 best, best_window, best_step = current, window, steps
                 model.save_weights(str(checkpoint))
@@ -234,6 +254,7 @@ def train_seed(
         "file": checkpoint.name,
         "sha256": sha256(checkpoint.read_bytes()).hexdigest(),
         "final_checkpoint": final,
+        "snapshots": snapshots,
     }
 
 
@@ -246,9 +267,21 @@ def main() -> None:
     parser.add_argument(
         "--steps", type=int, help="Run a fixed number of full-batch updates per seed."
     )
+    parser.add_argument(
+        "--snapshot-step",
+        type=int,
+        action="append",
+        default=[],
+        help="Save weights at this intermediate update count. Repeat for multiple snapshots.",
+    )
     args = parser.parse_args()
     if args.steps is not None and args.steps < 1:
         parser.error("--steps must be positive.")
+    snapshots = frozenset(args.snapshot_step)
+    if snapshots and (
+        args.steps is None or any(not 0 < step < args.steps for step in snapshots)
+    ):
+        parser.error("Snapshot steps must be strictly between zero and --steps.")
     if args.output.exists():
         parser.error(f"Output already exists: {args.output}")
     manifest_path = args.dataset / "manifest.json"
@@ -264,7 +297,7 @@ def main() -> None:
     args.output.mkdir(parents=True)
     runs = []
     for seed in SEEDS:
-        run = train_seed(train, validation, args.output, seed, args.steps)
+        run = train_seed(train, validation, args.output, seed, args.steps, snapshots)
         print(
             f"seed {seed}: best step {run['best_step']}, validation regret {run['best_validation']['mean_regret']:.5f}",
             flush=True,
