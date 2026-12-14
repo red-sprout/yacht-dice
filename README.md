@@ -3,6 +3,7 @@
 Play a 12-turn Yacht Dice score challenge or compare your score with a computer opponent.
 
 See the [first release scope and rules](docs/v1-rules.md) for scoring and turn rules.
+The [web mockup and AI monitoring plan](docs/web-mockup.md) covers the proposed React screens.
 
 ## Play in the terminal
 
