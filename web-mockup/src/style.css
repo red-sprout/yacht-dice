@@ -170,6 +170,7 @@ legend { padding: 0; font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 .agent-picker { align-self: start; min-width: 0; display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .agent-picker-controls { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 5px; }
 .agent-picker button { min-height: 34px; text-align: left; background: #fff; border: 1px solid var(--line); color: inherit; border-radius: 6px; padding: 5px 8px; }
+.agent-picker-controls > button:first-child { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
 .agent-picker .agent-help { display: grid; place-items: center; padding: 0; }
 .agent-options:not([hidden]) { display: grid; gap: 4px; }
 .agent-option { position: relative; }

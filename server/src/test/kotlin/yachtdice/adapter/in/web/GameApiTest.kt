@@ -62,6 +62,7 @@ class GameApiTest {
             agents.items().map { it["id"].asString() })
         assertEquals("신경망형", agents[1]["name"].asString())
         assertEquals(2, agents[5]["minSeats"].asInt())
+        assertEquals(setOf(2, 3, 4), agents[5]["defaultSeatCounts"].items().map { it.asInt() }.toSet())
         assertEquals(ImitationAgentPolicy.POLICY_VERSION, agents[1]["policyVersion"].asString())
         assertEquals(RuleBasedAgentPolicy.POLICY_VERSION, agents[2]["policyVersion"].asString())
         assertEquals(TargetDpAgentPolicy.POLICY_VERSION_280, agents[4]["policyVersion"].asString())
@@ -95,7 +96,7 @@ class GameApiTest {
         }
         val stats = call("GET", "/api/decisions/stats").second.items().single { it["agentId"].asString() == VersusAgentPolicy.ID }
         assertEquals(0, stats["fallbacks"].asInt())
-        assertTrue(stats["meanFallbacks"].asInt() >= 0)
+        assertTrue(stats["decisions"].asInt() >= 36)
     }
 
     @Test

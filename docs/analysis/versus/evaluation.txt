@@ -1,0 +1,30 @@
+final-2.csv: 64 seeds, 2 seats
+mean-dp            n= 768 W= 490 D= 136 win=63.80% Δ=+0.00pp CI=[+0.00, +0.00] p95=0.02ms mean-fallback=0/26244 server-fallback=0
+  mean-dp=0/128 rule-based=112/128 dp-imitation=94/128 250-dp=80/128 280-dp=92/128 human-rule=112/128
+250-dp             n= 768 W= 398 D= 136 win=51.82% Δ=-11.98pp CI=[-20.57, -2.86] p95=0.02ms mean-fallback=0/26208 server-fallback=0
+280-dp             n= 768 W= 342 D= 132 win=44.53% Δ=-19.27pp CI=[-27.86, -10.16] p95=0.02ms mean-fallback=0/26280 server-fallback=0
+midpoint           n= 768 W= 496 D=  14 win=64.58% Δ=+0.78pp CI=[-5.73, +7.42] p95=70.71ms mean-fallback=384/25480 server-fallback=0
+versus-dp          n= 768 W= 594 D=   7 win=77.34% Δ=+13.54pp CI=[+8.59, +18.62] p95=70.38ms mean-fallback=1273/26096 server-fallback=0
+  mean-dp=80/128 rule-based=111/128 dp-imitation=106/128 250-dp=87/128 280-dp=96/128 human-rule=114/128
+versus-rule-human  n= 128 W= 111 D=   0 win=86.72% Δ=-0.78pp CI=[-6.25, +4.69] p95=5.55ms mean-fallback=171/4335 server-fallback=0
+  human-rule=111/128
+final-3.csv: 64 seeds, 3 seats
+mean-dp            n= 576 W= 240 D= 204 win=41.67% Δ=+0.00pp CI=[+0.00, +0.00] p95=0.02ms mean-fallback=0/19683 server-fallback=0
+  mean-dp+mean-dp=0/192 rule-based+dp-imitation=132/192 human-rule+250-dp=108/192
+250-dp             n= 576 W= 159 D= 162 win=27.60% Δ=-14.06pp CI=[-24.48, -3.12] p95=0.02ms mean-fallback=0/19656 server-fallback=0
+280-dp             n= 576 W= 198 D=   3 win=34.38% Δ=-7.29pp CI=[-17.71, +3.65] p95=0.02ms mean-fallback=0/19710 server-fallback=0
+midpoint           n= 576 W= 294 D=  20 win=51.04% Δ=+9.38pp CI=[+1.56, +17.36] p95=100.06ms mean-fallback=1092/19436 server-fallback=0
+versus-dp          n= 576 W= 361 D=   8 win=62.67% Δ=+21.01pp CI=[+14.06, +28.12] p95=100.04ms mean-fallback=1614/19601 server-fallback=0
+  mean-dp+mean-dp=108/192 rule-based+dp-imitation=139/192 human-rule+250-dp=114/192
+versus-rule-human  n= 192 W= 121 D=   3 win=63.02% Δ=+6.77pp CI=[-2.60, +16.67] p95=10.18ms mean-fallback=220/6546 server-fallback=0
+  human-rule+250-dp=121/192
+final-4.csv: 64 seeds, 4 seats
+mean-dp            n= 768 W= 252 D= 268 win=32.81% Δ=+0.00pp CI=[+0.00, +0.00] p95=0.02ms mean-fallback=0/26244 server-fallback=0
+  mean-dp+mean-dp+mean-dp=0/256 rule-based+dp-imitation+250-dp=124/256 human-rule+250-dp+280-dp=128/256
+250-dp             n= 768 W=  84 D= 288 win=10.94% Δ=-21.88pp CI=[-32.81, -10.94] p95=0.02ms mean-fallback=0/26208 server-fallback=0
+280-dp             n= 768 W= 116 D=  84 win=15.10% Δ=-17.71pp CI=[-28.65, -6.77] p95=0.02ms mean-fallback=0/26280 server-fallback=0
+midpoint           n= 768 W= 331 D=  21 win=43.10% Δ=+10.29pp CI=[+1.04, +19.53] p95=95.91ms mean-fallback=1149/25988 server-fallback=0
+versus-dp          n= 768 W= 422 D=  13 win=54.95% Δ=+22.14pp CI=[+14.45, +29.82] p95=95.89ms mean-fallback=1793/26159 server-fallback=0
+  mean-dp+mean-dp+mean-dp=144/256 rule-based+dp-imitation+250-dp=140/256 human-rule+250-dp+280-dp=138/256
+versus-rule-human  n= 256 W= 152 D=   3 win=59.38% Δ=+9.38pp CI=[-0.78, +19.14] p95=15.61ms mean-fallback=272/8728 server-fallback=0
+  human-rule+250-dp+280-dp=152/256

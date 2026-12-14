@@ -45,7 +45,26 @@ object VersusEvaluation {
             lines.drop(1).filter { it.count { ch -> ch == ',' } == 11 }
                 .map { it.split(',').take(6).joinToString(",") }.toHashSet()
         }
-
+        val lineups = when (size) {
+            2 -> (lineupIds + "human-rule").map { listOf(it) }
+            3 -> listOf(listOf("mean-dp", "mean-dp"), listOf("rule-based", "dp-imitation"), listOf("human-rule", "250-dp"))
+            else -> listOf(listOf("mean-dp", "mean-dp", "mean-dp"), listOf("rule-based", "dp-imitation", "250-dp"),
+                listOf("human-rule", "250-dp", "280-dp"))
+        }
+        val jobs = (first.toLong() until first + count.toLong()).flatMap { seed ->
+            lineups.flatMap { opponents ->
+                (0 until size).flatMap { seat ->
+                    selected.filter { it != "versus-rule-human" || "human-rule" in opponents }.mapNotNull { variant ->
+                        val key = listOf(seed, size, opponents.joinToString("+"), seat, variant, samples).joinToString(",")
+                        if (key in finished) null else Job(seed, opponents, seat, variant, key)
+                    }
+                }
+            }
+        }
+        if (jobs.isEmpty()) {
+            println("All games already present in ${csv.name}")
+            return
+        }
         val mean = TestDp.policy
         val target = TestDp.target
         val targetPolicy = TargetDpAgentPolicy(CompletableFuture.completedFuture(target))
@@ -54,12 +73,6 @@ object VersusEvaluation {
         val ruleHuman = VersusAgentPolicy(mean, fixed, { target }, Duration.ofMillis(100), samples, humansPlayMean = false)
         val tapes = PythonDiceTapeSource()
         val adaptive = setOf("midpoint", "versus-dp", "versus-rule-human")
-        val lineups = when (size) {
-            2 -> (lineupIds + "human-rule").map { listOf(it) }
-            3 -> listOf(listOf("mean-dp", "mean-dp"), listOf("rule-based", "dp-imitation"), listOf("human-rule", "250-dp"))
-            else -> listOf(listOf("mean-dp", "mean-dp", "mean-dp"), listOf("rule-based", "dp-imitation", "250-dp"),
-                listOf("human-rule", "250-dp", "280-dp"))
-        }
         fun play(seed: Long, seat: Int, opponents: List<String>, variant: String): GameResult {
             val ids = opponents.toMutableList().apply { add(seat, variant) }
             val seats = ids.mapIndexed { i, id ->
@@ -111,13 +124,10 @@ object VersusEvaluation {
         // JVM and table caches warm up on seeds outside the reporting ranges.
         for (seat in 0 until size) for (variant in selected) play(3109000L + seat, seat, lineups.first(), variant)
         csv.appendTextWriter().use { writer ->
-            for (seed in first.toLong() until first + count.toLong()) {
-                for (opponents in lineups) for (seat in 0 until size) for (variant in selected) {
-                    val key = listOf(seed, size, opponents.joinToString("+"), seat, variant, samples).joinToString(",")
-                    if (key in finished) continue
-                    if (variant == "versus-rule-human" && "human-rule" !in opponents) continue
-                    val result = play(seed, seat, opponents, variant)
-                    writer.appendLine("$key,${result.total},${result.rival},${result.outcome},${result.internal},${result.fallback},${result.micros}")
+            for ((seed, round) in jobs.groupBy { it.seed }) {
+                for (job in round) {
+                    val result = play(job.seed, job.seat, job.opponents, job.variant)
+                    writer.appendLine("${job.key},${result.total},${result.rival},${result.outcome},${result.internal},${result.fallback},${result.micros}")
                     writer.flush()
                 }
                 if ((seed - first + 1) % 8 == 0L) println("size=$size seeds=${seed - first + 1}/$count")
@@ -126,6 +136,8 @@ object VersusEvaluation {
     }
 
     private fun File.appendTextWriter() = java.io.FileOutputStream(this, true).bufferedWriter()
+
+    private data class Job(val seed: Long, val opponents: List<String>, val seat: Int, val variant: String, val key: String)
 
     private data class GameResult(
         val total: Int, val rival: Int, val outcome: Int, val internal: Int, val fallback: Int, val micros: String,

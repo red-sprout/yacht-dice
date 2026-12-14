@@ -181,7 +181,8 @@ class VersusAgentPolicy(
         const val VERSION = "versus-dp-kotlin-1"
 
         private val descriptor = AgentDescriptor(
-            ID, "대전형", "상대 점수표를 보고 이길 확률이 높은 수를 고릅니다.", VERSION, null, minSeats = 2,
+            ID, "대전형", "상대 점수표를 보고 이길 확률이 높은 수를 고릅니다.", VERSION, null,
+            minSeats = 2, defaultSeatCounts = setOf(2, 3, 4),
         )
 
         internal fun revealedDice(match: PublicMatch): IntArray {

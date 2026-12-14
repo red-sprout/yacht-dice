@@ -19,7 +19,9 @@ weights, `artifacts/serving/dp-imitation-80000-seed-100.safetensors`, are the
 one checkpoint kept in git, and the server build packages them into the jar.
 The rule-based player ports `heuristic_move` from `src/yacht_dice/agents.py`.
 The versus player uses public scorecards and paired rollouts to choose moves
-for two to four seats. See the [versus policy and paired evaluation](docs/versus-agent.md).
+and is the default for games with two to four seats once the target tables
+are ready. Solo AI games use the average DP by default. See the
+[versus policy and paired evaluation](docs/versus-agent.md).
 
 You need Java 21 for the server and Node.js 18 or later for the web app. Vite 6
 accepts Node 18, 20 and 22 or later. CI uses Java 21 (Temurin) and Node 24. Run

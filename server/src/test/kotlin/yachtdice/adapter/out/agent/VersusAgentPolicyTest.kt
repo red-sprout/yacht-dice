@@ -42,6 +42,23 @@ class VersusAgentPolicyTest {
     }
 
     @Test
+    fun `rival open category can change the move at the same rival total`() {
+        val policy = VersusAgentPolicy(TestDp.policy, TestDp.policy, { TestDp.target }, Duration.ofMillis(100), nanoTime = { 0 })
+        fun rival(open: Category) = Scorecard(Category.all.map { if (it == open) null else 0 })
+        val possibleRolls = listOf(listOf(1, 1, 1, 1, 6), listOf(2, 2, 2, 3, 6), listOf(3, 3, 4, 6, 6))
+        assertTrue(possibleRolls.any { roll ->
+            val now = listOf(TurnEvent(Instant.EPOCH, 0, 12, EventKind.ROLL, roll))
+            val players = listOf(seats[1].copy(index = 0), seats[0].copy(index = 1))
+            val moves = listOf(Category.CHOICE, Category.YACHT).map { open ->
+                policy.decide(VersusAgentPolicy.ID, DecisionState(
+                    roll, 2, card, PublicMatch(0, players, listOf(card, rival(open)), now),
+                ))
+            }
+            moves[0] != moves[1]
+        })
+    }
+
+    @Test
     fun `only moved positions disclose future faces to a later seat`() {
         val events = listOf(
             TurnEvent(Instant.EPOCH, 0, 1, EventKind.ROLL, dice),

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  BarChart3, Bot, Check, CircleHelp, Dices, Gamepad2, LockKeyhole, Minus, Play, Plus, RotateCcw, UserRound, X,
+  BarChart3, Bot, Check, ChevronDown, CircleHelp, Dices, Gamepad2, LockKeyhole, Minus, Play, Plus, RotateCcw, UserRound, X,
 } from 'lucide-react'
 import evaluation from '../../docs/analysis/yacht-dp/summary.json'
 import scoreData from 'virtual:yacht-scores'
@@ -77,7 +77,9 @@ function AgentPicker({ index, choices, selected, onSelect }) {
     <div className="agent-picker-controls">
       <button type="button" ref={trigger} aria-label={`${label}, ${selected?.name ?? ''}`}
         aria-expanded={open} aria-controls={optionsId} aria-describedby={helpId}
-        onClick={() => { setOpen(!open); setShowHelp(false) }}>{selected?.name}</button>
+        onClick={() => { setOpen(!open); setShowHelp(false) }}>
+        {selected?.name}<ChevronDown size={15} aria-hidden="true" />
+      </button>
       <button type="button" className="agent-help" aria-label="선택한 AI 설명" aria-controls={helpId}
         aria-expanded={showHelp} onClick={() => setShowHelp(!showHelp)}><CircleHelp size={17} aria-hidden="true" /></button>
       <p className="agent-description" id={helpId} data-visible={showHelp}>{selected?.objective}</p>
