@@ -54,7 +54,7 @@ React 화면을 Kotlin Spring Boot 서버(`server/`)에 연결해 사람 1명과
 | HTTP API와 경기 기록 | 완료. 24턴 완주, 중복 요청 409, 동시 요청 8개 중 1개만 성공, 경기 기록 파일에 policy 버전 저장. `GameApiTest` 4개 통과 |
 | React 연결 | 완료. 브라우저에서 시드 2302 24턴 두 번, 시드 58 동점, 375px 화면 확인. 로컬 점수 계산과 예시 AI는 삭제 |
 | MacBook | 서버 테스트, `bootRun`, `bootJar`, 웹 빌드와 브라우저 진행 확인 |
-| Dell | Java 21.0.13은 있고 Node는 없음. 서버 확인 결과는 아래에 적음 |
+| Dell | 커밋 `a225471`을 임시 폴더에 풀어 서버 테스트 19개 통과(OpenJDK 21.0.13). `bootRun`에서 DP 표를 1.5초에 만들고, `/api/agents`와 시드 2302 새 게임이 MacBook과 같은 주사위와 기록 후보를 돌려줌. Node가 없어 웹 화면은 Dell에서 실행하지 않음 |
 
 이어서 할 작업은 다음 순서입니다.
 
