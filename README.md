@@ -5,6 +5,18 @@ Play a 12-turn Yacht Dice score challenge or compare your score with a computer 
 See the [first release scope and rules](docs/v1-rules.md) for scoring and turn rules.
 The [web mockup and AI monitoring plan](docs/web-mockup.md) covers the proposed React screens.
 
+## Web mockup
+
+The React mockup needs Node.js. From the repository root, install, check the
+game rules with fixed seeds, and build or serve it.
+
+```sh
+npm --prefix web-mockup ci
+npm --prefix web-mockup run check
+npm --prefix web-mockup run build
+npm --prefix web-mockup run dev -- --port 4173
+```
+
 ## Play in the terminal
 
 From the repository root, install the base environment and start a solo game.

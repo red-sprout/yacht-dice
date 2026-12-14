@@ -5,6 +5,7 @@ import gzip
 import io
 import json
 import math
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -269,7 +270,7 @@ def comparison(results):
                 zorder=3,
             )
             ax.annotate(
-                f"{value:.2f}" if metric == "mean" else f"{value:.2f}%",
+                f"{value:.2f}" if metric == "mean" else percent_label(value),
                 (hi, pos),
                 xytext=(5, 0),
                 textcoords="offset points",
@@ -288,6 +289,11 @@ def comparison(results):
         ax.set_xlabel("달성 비율 (%)")
     fig.suptitle("평균 총점과 목표 달성률 (95% 구간)", x=0.09, ha="left", fontsize=16)
     save(fig, "dp-objective-results.png")
+
+
+def percent_label(value):
+    """Keep three decimals below 1% so small rates stay distinguishable."""
+    return f"{value:.3f}%" if 0 < value < 1 else f"{value:.2f}%"
 
 
 def action_label(action):
@@ -324,7 +330,7 @@ def examples(data):
                     zorder=3,
                 )
                 ax.annotate(
-                    f"{value:.2f}%",
+                    percent_label(value),
                     (value, index),
                     xytext=(7, 0),
                     textcoords="offset points",
@@ -346,7 +352,7 @@ def examples(data):
             )
             dice = " ".join(map(str, case["dice"]))
             title = (
-                f"시드 {case['seed']:,}, {case['turn']}턴, 주사위 {dice}"
+                f"시드 {case['seed']}, {case['turn']}턴, 주사위 {dice}"
                 if target == 250
                 else ""
             )
@@ -358,11 +364,24 @@ def examples(data):
                 pad=8,
                 fontsize=11,
             )
-    fig.suptitle("같은 주사위, 달라진 선택", x=0.14, ha="left", fontsize=16)
+    fig.suptitle(
+        "평균 DP와 목표 점수 DP의 선택이 갈린 세 장면", x=0.14, ha="left", fontsize=16
+    )
     save(fig, "dp-objective-decisions.png")
 
 
 def main():
+    if "--figures-only" in sys.argv:
+        # Redraw from the published summary and scores without rewriting them.
+        with gzip.open(OUT / "scores.csv.gz", "rt", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        raw = {key: np.array([int(row[key]) for row in rows]) for key in rows[0]}
+        summary = json.loads((OUT / "summary.json").read_text())
+        setup_style()
+        distribution(raw)
+        comparison(summary["policies"])
+        examples(summary["examples"])
+        return
     raw = read_scores("dp.csv")
     models = read_scores("models.csv")
     assert np.array_equal(raw["seed"], models.pop("seed"))

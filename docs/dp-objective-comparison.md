@@ -88,3 +88,5 @@ uv run --no-sync python docs/analysis/yacht-dp/evaluate_dp.py
 uv run --no-sync python docs/analysis/yacht-dp/evaluate_models.py
 uv run --no-project --with matplotlib --with numpy python docs/analysis/yacht-dp/make_report_figures.py
 ```
+
+그래프 문구만 고쳤다면 `--figures-only`를 붙여 실행합니다. 이 옵션은 저장소의 `summary.json`과 `scores.csv.gz`를 읽어 그림만 다시 그리고, 두 파일은 바꾸지 않습니다.
