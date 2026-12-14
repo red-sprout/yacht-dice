@@ -1,5 +1,6 @@
 """Score the saved policies on the same dice tapes as the DP comparisons."""
 
+import argparse
 import csv
 import json
 from hashlib import sha256
@@ -20,19 +21,53 @@ def main() -> None:
     from yacht_dice.evaluate_coverage import _rollout_batch
     from yacht_dice.train_imitation import build_model
 
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--reuse",
+        action="store_true",
+        help="Reuse scores with matching seeds and weights.",
+    )
+    args = parser.parse_args()
     ROOT.mkdir(parents=True, exist_ok=True)
     mx.set_default_device(mx.gpu)
     tapes = [dice_tape(seed) for seed in range(FIRST_SEED, FIRST_SEED + GAMES)]
     columns = {}
     checksums = {}
+    if args.reuse:
+        with (ROOT / "models.csv").open(newline="") as stream:
+            previous = list(csv.DictReader(stream))
+        if [int(row["seed"]) for row in previous] != list(
+            range(FIRST_SEED, FIRST_SEED + GAMES)
+        ):
+            raise ValueError("Cached scores must have the same game seeds.")
+        columns = {
+            name: [int(row[name]) for row in previous]
+            for name in previous[0]
+            if name != "seed"
+        }
+        checksums = json.loads((ROOT / "checkpoint-hashes.json").read_text())
+
+    def cached(name, checkpoint, expected_hash=None):
+        if checkpoint is None:
+            return name in columns
+        digest = sha256(checkpoint.read_bytes()).hexdigest()
+        if expected_hash is not None and digest != expected_hash:
+            raise ValueError(f"Unexpected checkpoint hash: {checkpoint}")
+        if name in columns:
+            if digest != checksums.get(name):
+                raise ValueError(f"Cached score checkpoint changed: {checkpoint}")
+            return True
+        checksums[name] = digest
+        return False
+
     for name, checkpoint in (
         ("expected", None),
         ("last-reroll-v1", Path("artifacts/last-reroll-v1.safetensors")),
         ("last-reroll-4h", Path("artifacts/last-reroll-4h.safetensors")),
     ):
+        if cached(name, checkpoint):
+            continue
         policy = expected_move if checkpoint is None else load_policy("mlx", checkpoint)
-        if checkpoint is not None:
-            checksums[name] = sha256(checkpoint.read_bytes()).hexdigest()
         totals = []
         for tape in tapes:
             game = TapeGame(tape)
@@ -41,18 +76,19 @@ def main() -> None:
         columns[name] = totals
         print(name, flush=True)
 
-    directory = Path("artifacts/dp-steps-2048-40000")
-    training = json.loads((directory / "training.json").read_text())
-    for run in training["runs"]:
-        for step, info in (
-            (20000, run["snapshots"]["20000"]),
-            (40000, run["final_checkpoint"]),
-        ):
+    for step, budget in ((20000, 40000), (40000, 40000), (80000, 80000)):
+        directory = Path(f"artifacts/dp-steps-2048-{budget}")
+        training = json.loads((directory / "training.json").read_text())
+        for run in training["runs"]:
+            info = (
+                run["final_checkpoint"]
+                if step == budget
+                else run["snapshots"][str(step)]
+            )
             name = f"imitation-{step}-{run['seed']}"
             checkpoint = directory / info["file"]
-            checksums[name] = sha256(checkpoint.read_bytes()).hexdigest()
-            if checksums[name] != info["sha256"]:
-                raise ValueError(f"Unexpected checkpoint hash: {checkpoint}")
+            if cached(name, checkpoint, info["sha256"]):
+                continue
             model = build_model()
             model.load_weights(str(checkpoint), strict=True)
             columns[name] = [

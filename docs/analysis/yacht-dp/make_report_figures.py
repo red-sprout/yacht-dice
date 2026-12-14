@@ -25,6 +25,7 @@ POLICIES = {
     "last-reroll-4h": ("마지막 재굴림 4시간", "#a08893", ":"),
     "imitation-20000": ("DP 모방 2만 회", "#677aaa", "--"),
     "imitation-40000": ("DP 모방 4만 회", "#70489e", "-"),
+    "imitation-80000": ("DP 모방 8만 회", "#a23573", "--"),
     "mean-dp": ("평균 DP", "#125fbb", "-"),
     "250-dp": ("250점 DP", "#007b70", "-"),
     "280-dp": ("280점 DP", "#ab491a", "-"),
@@ -75,7 +76,7 @@ def summarize(raw, exact):
             *POLICIES,
             *(
                 f"imitation-{step}-{seed}"
-                for step in (20000, 40000)
+                for step in (20000, 40000, 80000)
                 for seed in (100, 101, 102)
             ),
         )
