@@ -10,7 +10,9 @@ dist/
 .env
 .env.*
 !.env.example
-artifacts/
+artifacts/*
+# The one checkpoint the game server serves; see server/scripts/export_imitation_fixture.py.
+!artifacts/serving/
 
 # Kotlin server
 server/.gradle/

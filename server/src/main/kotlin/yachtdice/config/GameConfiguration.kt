@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.agent.CombinedAgentPolicy
+import yachtdice.adapter.out.agent.ImitationAgentPolicy
 import yachtdice.adapter.out.agent.MeanDpAgentPolicy
 import yachtdice.adapter.out.agent.TargetDpAgentPolicy
 import yachtdice.adapter.out.dice.PythonDiceTapeSource
@@ -24,14 +25,14 @@ class GameConfiguration {
     fun clock(): Clock = Clock.systemUTC()
 
     /**
-     * The average DP is ready before the server takes requests. The 250-point and 280-point DP
+     * The average DP and the DP imitation model are ready before the server takes requests. The 250-point and 280-point DP
      * tables are built in the background and their agents are listed once they are ready.
      * Set yacht.target-dp.enabled=false to leave them out, for example on a machine with little memory.
      */
     @Bean
     fun agentPolicy(@Value("\${yacht.target-dp.enabled:true}") targetDp: Boolean): AgentPolicyPort {
-        val mean = MeanDpAgentPolicy.build()
-        return if (targetDp) CombinedAgentPolicy(listOf(mean, TargetDpAgentPolicy.background())) else mean
+        val ready = listOf(MeanDpAgentPolicy.build(), ImitationAgentPolicy.load())
+        return CombinedAgentPolicy(if (targetDp) ready + TargetDpAgentPolicy.background() else ready)
     }
 
     @Bean

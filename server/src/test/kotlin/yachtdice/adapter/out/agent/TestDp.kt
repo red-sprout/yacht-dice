@@ -17,6 +17,7 @@ import java.util.zip.GZIPInputStream
 object TestDp {
     val dp: MeanDp by lazy { MeanDp.build() }
     val policy: MeanDpAgentPolicy by lazy { MeanDpAgentPolicy(dp) }
+    val imitation: ImitationAgentPolicy by lazy { ImitationAgentPolicy.load() }
     val target: TargetDp by lazy {
         val started = System.nanoTime()
         TargetDp.shared().join().also { println("Target DP ready after ${(System.nanoTime() - started) / 1_000_000} ms") }

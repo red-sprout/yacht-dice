@@ -10,10 +10,13 @@ The [web game and AI monitoring document](docs/web-mockup.md) covers the React s
 The web game has two parts. The Kotlin Spring Boot server in `server/` owns the
 rules: turns, dice, legal moves, scores, the upper bonus, rankings and the match
 history. The React app in `web-mockup/` shows the state the server returns and
-sends the player's choices back. An AI seat plays one of three connected
+sends the player's choices back. An AI seat plays one of four connected
 policies: the average DP, ported from `FullGameDP` in
-`src/yacht_dice/recording_dp.py`, and the 250-point and 280-point DP, ported
-from `docs/analysis/yacht-dp/oracle.cpp`.
+`src/yacht_dice/recording_dp.py`; the 250-point and 280-point DP, ported from
+`docs/analysis/yacht-dp/oracle.cpp`; and the DP imitation model, the MLX
+network of `src/yacht_dice/train_imitation.py` run in Kotlin without MLX. Its
+weights, `artifacts/serving/dp-imitation-80000-seed-100.safetensors`, are the
+one checkpoint kept in git, and the server build packages them into the jar.
 
 You need Java 21 for the server and Node.js 18 or later for the web app. Vite 6
 accepts Node 18, 20 and 22 or later. CI uses Java 21 (Temurin) and Node 24. Run
@@ -35,8 +38,8 @@ The first Gradle run downloads Gradle and the server's libraries.
 
 ### Run
 
-Start the game server. It builds the average DP tables in about a second, then
-listens on <http://127.0.0.1:8080>. The 250-point and 280-point DP tables take
+Start the game server. It builds the average DP tables and loads the
+imitation model in about a second, then listens on <http://127.0.0.1:8080>. The 250-point and 280-point DP tables take
 220 MB more and about 25 seconds on the MacBook or a minute on the Dell to
 build; the server builds them in the background and lists those two AIs once
 they are ready. Finished matches are appended to `server/data/matches.jsonl`. Stop it
@@ -87,8 +90,9 @@ npm --prefix web-mockup run build
 ```
 
 The server tests compare the average DP with reference values exported from the
-Python DP and the 250-point and 280-point DP with values exported from the C++
-oracle, replay the 8,192 published evaluation seeds for all three, check the
+Python DP, the 250-point and 280-point DP with values exported from the C++
+oracle and the imitation model with values exported from MLX, replay the 8,192
+published evaluation seeds for all four, check the
 rules on the domain model, and play full games through the HTTP API. They need
 about 2 GB of memory and take about a minute.
 
@@ -132,6 +136,13 @@ oracle. Compile the oracle as in
 
 ```sh
 uv run --no-sync python server/scripts/export_target_dp_fixture.py
+```
+
+The fixture in `server/src/test/resources/imitation/` comes from the MLX model
+on the CPU. Export it on Apple silicon with the `train-mlx` extra installed.
+
+```sh
+uv run --no-sync python server/scripts/export_imitation_fixture.py
 ```
 
 See [web-mockup.md](docs/web-mockup.md) for the screens, the server design, the

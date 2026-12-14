@@ -50,3 +50,11 @@ tasks.named<Jar>("jar") {
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
     optimizedLaunch = false
 }
+
+// The served imitation checkpoint lives with the other checkpoints under artifacts/.
+tasks.named<ProcessResources>("processResources") {
+    from("../artifacts/serving") {
+        include("dp-imitation-80000-seed-100.safetensors")
+        into("imitation")
+    }
+}

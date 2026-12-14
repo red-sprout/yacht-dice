@@ -95,7 +95,7 @@ function Setup({ agents, close, begin, error }) {
         </div>)}
       </div>
       <p className="setup-note">{agents.length
-        ? `AI 자리는 서버의 ${agents.map(agent => agent.name).join(', ')}가 둡니다. ${agents.some(agent => agent.id === '250-dp') ? '' : '250점 DP와 280점 DP는 서버가 표를 다 만들면 목록에 나오며, 창을 다시 열면 목록을 새로 받습니다. '}DP 모방 모델은 아직 연결하지 않았습니다.`
+        ? `AI 자리는 서버의 ${agents.map(agent => agent.name).join(', ')}가 둡니다. ${agents.some(agent => agent.id === '250-dp') ? '' : '250점 DP와 280점 DP는 서버가 표를 다 만들면 목록에 나오며, 창을 다시 열면 목록을 새로 받습니다. '}규칙 기반 AI는 아직 연결하지 않았습니다.`
         : '연결된 AI가 없어 사람 자리만 만들 수 있습니다.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-foot"><span>{gameMode(count, aiCount)} · 사람 {count - aiCount}명, AI {aiCount}명</span>
