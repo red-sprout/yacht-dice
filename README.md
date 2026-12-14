@@ -7,17 +7,58 @@ The [web mockup and AI monitoring plan](docs/web-mockup.md) covers the proposed 
 
 ## Web mockup
 
-The React mockup needs Node.js. From the repository root, install, check the
-game rules with fixed seeds, and build or serve it.
+The React mockup in `web-mockup/` shows the game screens and the AI monitoring
+screens. Its AI seats play scripted example moves, not the trained policies,
+and match history stays in the browser's local storage.
+
+It needs Node.js 20 or later. CI uses Node 24. Run every command from the
+repository root.
+
+Install the packages once.
 
 ```sh
 npm --prefix web-mockup ci
-npm --prefix web-mockup run check
-npm --prefix web-mockup run build
+```
+
+Start the dev server, then open the address it prints in a browser. That is
+<http://127.0.0.1:4173> unless the port is busy, in which case it picks the
+next free port. Stop the server with Ctrl+C.
+
+```sh
 npm --prefix web-mockup run dev -- --port 4173
 ```
 
-CI runs the first three commands on every push.
+To replay the same dice, add a seed to the address, for example
+<http://127.0.0.1:4173/?seed=2301>. The first new game uses seed 2301, the next
+uses 2302, and so on. The seed in use appears under the game title. Add
+`&ai-delay=40` to wait 40 ms between AI moves instead of 450 ms.
+
+Check the game rules with fixed seeds, then build the static site into
+`web-mockup/dist/`. CI runs both on every push.
+
+```sh
+npm --prefix web-mockup run check
+npm --prefix web-mockup run build
+```
+
+To open the built site instead of the dev server, run the preview server and
+open the address it prints, which also starts at port 4173.
+
+```sh
+npm --prefix web-mockup run preview
+```
+
+The screenshots in `docs/figures/web-mockup-*.png` are not regenerated in CI.
+To redraw them, keep the dev server running and run the capture script in a
+second terminal. It uses Google Chrome in its default macOS location. Set
+`CHROME` to the Chrome binary on other systems.
+
+```sh
+node web-mockup/scripts/capture.mjs http://127.0.0.1:4173
+```
+
+See [web-mockup.md](docs/web-mockup.md) for the screens, the data sources and
+the checks.
 
 ## Play in the terminal
 
