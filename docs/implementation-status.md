@@ -40,3 +40,5 @@
 같은 시드 256개에서 시작 가중치는 평균 160.01점, 최종 가중치는 평균 155.12점을 기록했습니다. 추가 학습 모델은 시작 모델과 비교해 64승, 113패, 79무였습니다. 별도로 보관한 검증 굴림에서도 최적 보관 대비 평균 손실이 0.1181점에서 0.2415점으로 늘었습니다. README의 첫 플레이 예제는 평균 점수가 더 높았던 시작 가중치를 사용합니다.
 
 최종 가중치 `artifacts/last-reroll-4h.safetensors`로 시드 `86`의 터미널 대전을 끝까지 실행했습니다. 자세한 결과는 `artifacts/last-reroll-4h-evaluation.json`, 학습 로그는 `artifacts/last-reroll-4h-training.jsonl`, 대전 출력은 `artifacts/last-reroll-4h-game.txt`에 있습니다. 실행 정보는 `artifacts/last-reroll-4h-process.json`, 재개용 모델과 옵티마이저 상태는 `artifacts/last-reroll-4h-state.safetensors`에 보관합니다. 이 기록이 있으면 같은 4시간 실험을 다시 시작할 필요가 없습니다.
+
+굴림 수, 학습률, 확정 점수 계산을 따로 바꿨을 때의 결과는 [마지막 재굴림 모델의 4시간 추가 학습 진단](mlx-training-diagnosis.md)에 정리했습니다.
