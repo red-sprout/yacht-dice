@@ -28,6 +28,12 @@ const gameKey = 'yacht-dice:game-id'
 const aiDelay = Number(new URLSearchParams(window.location.search).get('ai-delay') ?? 450)
 const serverHint = '서버에 연결할 수 없습니다. README의 "Game server" 명령으로 Kotlin 서버를 먼저 실행하세요.'
 
+/** Adds 이 or 가 after a name. Names that end in a Latin letter, such as DP, read with a final vowel. */
+function withSubject(name) {
+  const code = name.charCodeAt(name.length - 1) - 0xac00
+  return `${name}${code >= 0 && code < 11172 && code % 28 ? '이' : '가'}`
+}
+
 function Die({ face }) {
   return <span className="die-face" aria-hidden="true">
     {Array.from({ length: 9 }, (_, i) => <i key={i} className={pipPositions[face].includes(i) ? 'pip' : ''} />)}
@@ -95,7 +101,7 @@ function Setup({ agents, close, begin, error }) {
         </div>)}
       </div>
       <p className="setup-note">{agents.length
-        ? `AI 자리는 서버의 ${agents.map(agent => agent.name).join(', ')}가 둡니다. ${agents.some(agent => agent.id === '250-dp') ? '' : '250점 DP와 280점 DP는 서버가 표를 다 만들면 목록에 나오며, 창을 다시 열면 목록을 새로 받습니다. '}규칙 기반 AI는 아직 연결하지 않았습니다.`
+        ? `AI 자리는 서버의 ${withSubject(agents.map(agent => agent.name).join(', '))} 둡니다.${agents.some(agent => agent.id === '250-dp') ? '' : ' 250점 DP와 280점 DP는 서버가 표를 다 만들면 목록에 나오며, 창을 다시 열면 목록을 새로 받습니다.'}`
         : '연결된 AI가 없어 사람 자리만 만들 수 있습니다.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-foot"><span>{gameMode(count, aiCount)} · 사람 {count - aiCount}명, AI {aiCount}명</span>
@@ -207,7 +213,7 @@ function DiceTable({ game, held, setHeld, selection, setSelection, act, busy, me
     <div className="felt-heading"><div>
       <span className="round-label">{turnNumber} / 12턴</span>
       <h2 id="turn-title">{seat.name} 차례</h2>
-      {!human && <p className="turn-note">{seat.agentName}가 서버에서 결정하는 중</p>}
+      {!human && <p className="turn-note">{withSubject(seat.agentName)} 서버에서 결정하는 중</p>}
     </div></div>
     <div className="dice-tray" role="group" aria-label="주사위. 남길 주사위를 고르면 자물쇠가 표시됩니다">
       {dice.map((face, index) => {

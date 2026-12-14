@@ -8,8 +8,6 @@ import yachtdice.application.port.out.DecisionState
 
 /**
  * Connects the average DP to agent seats. The tables are built once when the server starts.
- * This is the only connected policy; 250-point and 280-point DP, the imitation model and the
- * rule-based player are follow-up work.
  */
 class MeanDpAgentPolicy(private val dp: MeanDp) : AgentPolicyPort {
     private val descriptor = AgentDescriptor(

@@ -10,6 +10,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.agent.ImitationAgentPolicy
 import yachtdice.adapter.out.agent.MeanDpAgentPolicy
+import yachtdice.adapter.out.agent.RuleBasedAgentPolicy
 import yachtdice.adapter.out.agent.TargetDp
 import yachtdice.adapter.out.agent.TargetDpAgentPolicy
 import yachtdice.adapter.out.agent.items
@@ -58,9 +59,10 @@ class GameApiTest {
         TargetDp.shared().join()
         val (status, agents) = call("GET", "/api/agents")
         assertEquals(200, status)
-        assertEquals(listOf("mean-dp", "dp-imitation", "250-dp", "280-dp"), agents.items().map { it["id"].asString() })
+        assertEquals(listOf("mean-dp", "dp-imitation", "rule-based", "250-dp", "280-dp"), agents.items().map { it["id"].asString() })
         assertEquals(ImitationAgentPolicy.POLICY_VERSION, agents[1]["policyVersion"].asString())
-        assertEquals(TargetDpAgentPolicy.POLICY_VERSION_280, agents[3]["policyVersion"].asString())
+        assertEquals(RuleBasedAgentPolicy.POLICY_VERSION, agents[2]["policyVersion"].asString())
+        assertEquals(TargetDpAgentPolicy.POLICY_VERSION_280, agents[4]["policyVersion"].asString())
         val (refused, error) = call("POST", "/api/games", mapOf("seats" to listOf(mapOf("name" to "AI", "agentId" to "best-dp"))))
         assertEquals(400, refused)
         assertEquals("INVALID_SETUP", error["code"].asString())

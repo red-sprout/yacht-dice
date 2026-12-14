@@ -7,6 +7,7 @@ import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.agent.CombinedAgentPolicy
 import yachtdice.adapter.out.agent.ImitationAgentPolicy
 import yachtdice.adapter.out.agent.MeanDpAgentPolicy
+import yachtdice.adapter.out.agent.RuleBasedAgentPolicy
 import yachtdice.adapter.out.agent.TargetDpAgentPolicy
 import yachtdice.adapter.out.dice.PythonDiceTapeSource
 import yachtdice.adapter.out.persistence.InMemoryGameRepository
@@ -25,13 +26,13 @@ class GameConfiguration {
     fun clock(): Clock = Clock.systemUTC()
 
     /**
-     * The average DP and the DP imitation model are ready before the server takes requests. The 250-point and 280-point DP
+     * The average DP, the DP imitation model and the rule-based player are ready before the server takes requests. The 250-point and 280-point DP
      * tables are built in the background and their agents are listed once they are ready.
      * Set yacht.target-dp.enabled=false to leave them out, for example on a machine with little memory.
      */
     @Bean
     fun agentPolicy(@Value("\${yacht.target-dp.enabled:true}") targetDp: Boolean): AgentPolicyPort {
-        val ready = listOf(MeanDpAgentPolicy.build(), ImitationAgentPolicy.load())
+        val ready = listOf(MeanDpAgentPolicy.build(), ImitationAgentPolicy.load(), RuleBasedAgentPolicy())
         return CombinedAgentPolicy(if (targetDp) ready + TargetDpAgentPolicy.background() else ready)
     }
 

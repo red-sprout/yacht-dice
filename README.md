@@ -10,13 +10,14 @@ The [web game and AI monitoring document](docs/web-mockup.md) covers the React s
 The web game has two parts. The Kotlin Spring Boot server in `server/` owns the
 rules: turns, dice, legal moves, scores, the upper bonus, rankings and the match
 history. The React app in `web-mockup/` shows the state the server returns and
-sends the player's choices back. An AI seat plays one of four connected
+sends the player's choices back. An AI seat plays one of five connected
 policies: the average DP, ported from `FullGameDP` in
 `src/yacht_dice/recording_dp.py`; the 250-point and 280-point DP, ported from
 `docs/analysis/yacht-dp/oracle.cpp`; and the DP imitation model, the MLX
 network of `src/yacht_dice/train_imitation.py` run in Kotlin without MLX. Its
 weights, `artifacts/serving/dp-imitation-80000-seed-100.safetensors`, are the
 one checkpoint kept in git, and the server build packages them into the jar.
+The fifth is the rule-based player, `heuristic_move` in `src/yacht_dice/agents.py`.
 
 You need Java 21 for the server and Node.js 18 or later for the web app. Vite 6
 accepts Node 18, 20 and 22 or later. CI uses Java 21 (Temurin) and Node 24. Run
@@ -91,8 +92,9 @@ npm --prefix web-mockup run build
 
 The server tests compare the average DP with reference values exported from the
 Python DP, the 250-point and 280-point DP with values exported from the C++
-oracle and the imitation model with values exported from MLX, replay the 8,192
-published evaluation seeds for all four, check the
+oracle, the imitation model with values exported from MLX and the rule-based
+player with moves exported from Python, replay the 8,192 evaluation seeds for
+all five, check the
 rules on the domain model, and play full games through the HTTP API. They need
 about 2 GB of memory and take about a minute.
 
@@ -143,6 +145,13 @@ on the CPU. Export it on Apple silicon with the `train-mlx` extra installed.
 
 ```sh
 uv run --no-sync python server/scripts/export_imitation_fixture.py
+```
+
+The fixture in `server/src/test/resources/rule-based/` comes from the Python
+rule-based player. It runs in the base environment.
+
+```sh
+uv run python server/scripts/export_rule_based_fixture.py
 ```
 
 See [web-mockup.md](docs/web-mockup.md) for the screens, the server design, the
