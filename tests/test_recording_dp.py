@@ -6,7 +6,7 @@ from yacht_dice.agents import expected_move
 from yacht_dice.evaluate_recording import TapeGame, dice_tape
 from yacht_dice.expectations import roll_outcomes
 from yacht_dice.game import Game, Scorecard
-from yacht_dice.recording_dp import RecordingDP
+from yacht_dice.recording_dp import FullGameDP, RecordingDP
 from yacht_dice.rules import Category, category_scores
 
 
@@ -103,3 +103,19 @@ def test_dice_tape_pairs_by_turn_stage_and_position():
     first.record(Category.ONES)
     second.record(Category.TWOS)
     assert first.dice == second.dice == tape[1][0]
+
+
+def test_full_dp_compares_early_recording_with_rerolling():
+    yacht = Category.YACHT
+    game = Game(seed=0)
+    game._scorecard = Scorecard((1, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, None))
+    oracle = FullGameDP(1 << yacht)
+
+    game._dice = (6, 6, 6, 6, 1)
+    assert oracle.move(game) == (5,)
+    assert oracle.choice_loss(game, yacht) > 0
+
+    game._dice = (6,) * 5
+    assert oracle.move(game) == yacht
+    assert oracle.choice_loss(game, yacht) == 0
+    assert oracle.choice_loss(game, (5,)) > 0

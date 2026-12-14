@@ -7,7 +7,7 @@ from time import perf_counter
 from yacht_dice.agents import expected_move
 from yacht_dice.expectations import dice_counts
 from yacht_dice.game import DICE_COUNT, REROLLS_PER_TURN, UPPER_BONUS_THRESHOLD, Game
-from yacht_dice.recording_dp import RecordingDP
+from yacht_dice.recording_dp import RecordingDP, open_categories_mask
 from yacht_dice.rules import Category
 
 SEEDS = {
@@ -56,11 +56,7 @@ def _play(
     while not game.finished:
         baseline = expected_move(game)
         upper = game.scorecard.upper_total
-        mask = sum(
-            1 << category
-            for category in Category
-            if game.scorecard.scores[category] is None
-        )
+        mask = open_categories_mask(game.scorecard)
         counts = dice_counts(game.dice)
         if game.rerolls_remaining:
             predicted_hold = oracle.expected_hold(counts, mask, upper)
@@ -119,6 +115,28 @@ def _regret_summary(groups: dict[str, list[float]]) -> dict:
     }
 
 
+def paired_summary(scores: list[dict[str, int]], baseline: str, candidate: str) -> dict:
+    differences = [row[candidate] - row[baseline] for row in scores]
+    average = mean(differences)
+    lower, upper = _paired_ci(differences)
+    return {
+        "games_per_policy": len(scores),
+        "mean_score": {
+            policy: mean(row[policy] for row in scores)
+            for policy in (baseline, candidate)
+        },
+        "mean_difference": average,
+        "paired_bootstrap_95_ci": [lower, upper],
+        "bootstrap_seed": BOOTSTRAP_SEED,
+        "bootstrap_samples": BOOTSTRAP_SAMPLES,
+        "wins": sum(diff > 0 for diff in differences),
+        "ties": differences.count(0),
+        "losses": sum(diff < 0 for diff in differences),
+        "illegal_actions": 0,
+        "passes_score_gate": average >= 1 and lower > 0,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Compare immediate and DP recording policies."
@@ -143,27 +161,13 @@ def main() -> None:
             for name, losses in regret.items():
                 groups[policy].setdefault(name, []).extend(losses)
 
-    differences = [row["recording_dp"] - row["expected"] for row in scores]
-    lower, upper = _paired_ci(differences)
     print(
         json.dumps(
             {
                 "phase": phase,
-                "games_per_policy": len(scores),
+                **paired_summary(scores, "expected", "recording_dp"),
                 "restricted_dp_start_value": oracle.start_value(),
                 "dp_seconds": dp_seconds,
-                "mean_score": {
-                    policy: mean(row[policy] for row in scores) for policy in groups
-                },
-                "mean_difference": mean(differences),
-                "paired_bootstrap_95_ci": [lower, upper],
-                "bootstrap_seed": BOOTSTRAP_SEED,
-                "bootstrap_samples": BOOTSTRAP_SAMPLES,
-                "wins": sum(diff > 0 for diff in differences),
-                "ties": differences.count(0),
-                "losses": sum(diff < 0 for diff in differences),
-                "illegal_actions": 0,
-                "passes_score_gate": mean(differences) >= 1 and lower > 0,
                 "recording_regret": {
                     policy: _regret_summary(regret) for policy, regret in groups.items()
                 },

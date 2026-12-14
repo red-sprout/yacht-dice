@@ -1,18 +1,32 @@
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 
-from yacht_dice.agents import Hold, _expected_gain
-from yacht_dice.expectations import FACES, possible_holds, roll_outcomes
+from yacht_dice.agents import (
+    Decision,
+    Hold,
+    _expected_gain,
+    expected_move,
+    reroll_positions,
+)
+from yacht_dice.expectations import FACES, dice_counts, possible_holds, roll_outcomes
 from yacht_dice.game import (
     DICE_COUNT,
     REROLLS_PER_TURN,
     UPPER_BONUS,
     UPPER_BONUS_THRESHOLD,
+    Game,
+    Scorecard,
 )
 from yacht_dice.rules import Category, category_scores
 
 ALL_OPEN = (1 << len(Category)) - 1
 type Plan = tuple[float, int, int, int]
+
+
+def open_categories_mask(scorecard: Scorecard) -> int:
+    return sum(
+        1 << category for category in Category if scorecard.scores[category] is None
+    )
 
 
 @cache
@@ -67,6 +81,7 @@ class RecordingDP:
             tuple(self._index[hold] for hold in possible_holds(counts))
             for counts, _ in self._rolls
         )
+        self._reroll_holds = tuple(legal[:-1] for legal in self._legal_holds)
         self._scores = tuple(
             zip(*(category_scores(counts) for counts, _ in self._rolls))
         )
@@ -135,15 +150,7 @@ class RecordingDP:
         categories: tuple[Category, ...],
         weights: tuple[int, ...],
     ) -> float:
-        scores = []
-        for category in categories:
-            points_by_roll = self._scores[category]
-            values = {
-                points: self._recording_value(mask, upper, category, points).total
-                for points in set(points_by_roll)
-            }
-            scores.append(tuple(map(values.__getitem__, points_by_roll)))
-        record = list(map(max, zip(*scores, strict=True)))
+        record = self._best_record_values(mask, upper, categories)
 
         # Comparing best plans across categories preserves both tie-breaks in expected_move:
         # more dice kept first, then the earliest hold in histogram order.
@@ -156,24 +163,45 @@ class RecordingDP:
         )
         values = record
         for _ in range(REROLLS_PER_TURN):
-            outcomes = [0.0] * self._first_roll + values
-            for idx in range(self._first_roll - 1, -1, -1):
-                a, b, c, d, e, f = self._extensions[idx]
-                outcomes[idx] = (
-                    outcomes[a]
-                    + outcomes[b]
-                    + outcomes[c]
-                    + outcomes[d]
-                    + outcomes[e]
-                    + outcomes[f]
-                ) / 6
+            outcomes = self._hold_expectations(values)
             values = [
                 outcomes[hold] if hold < self._first_roll else record[idx]
                 for idx, hold in enumerate(holds)
             ]
+        return self._first_roll_value(values, weights)
+
+    def _best_record_values(
+        self, mask: int, upper: int, categories: tuple[Category, ...]
+    ) -> list[float]:
+        scores = []
+        for category in categories:
+            points_by_roll = self._scores[category]
+            values = {
+                points: self._recording_value(mask, upper, category, points).total
+                for points in set(points_by_roll)
+            }
+            scores.append(tuple(map(values.__getitem__, points_by_roll)))
+        return list(map(max, zip(*scores, strict=True)))
+
+    def _hold_expectations(self, values: list[float]) -> list[float]:
+        outcomes = [0.0] * self._first_roll + values
+        for idx in range(self._first_roll - 1, -1, -1):
+            a, b, c, d, e, f = self._extensions[idx]
+            outcomes[idx] = (
+                outcomes[a]
+                + outcomes[b]
+                + outcomes[c]
+                + outcomes[d]
+                + outcomes[e]
+                + outcomes[f]
+            ) / len(FACES)
+        return outcomes
+
+    @staticmethod
+    def _first_roll_value(values: list[float], weights: tuple[int, ...]) -> float:
         return (
             sum(value * weight for value, weight in zip(values, weights, strict=True))
-            / 6**DICE_COUNT
+            / len(FACES) ** DICE_COUNT
         )
 
     def start_value(self, mask: int = ALL_OPEN, upper: int = 0) -> float:
@@ -202,3 +230,84 @@ class RecordingDP:
             for category in Category
             if mask & (1 << category)
         }
+
+    def recording_move(self, game: Game) -> Decision:
+        decision = expected_move(game)
+        if not isinstance(decision, Category):
+            return decision
+        values = self.record_values(
+            dice_counts(game.dice),
+            open_categories_mask(game.scorecard),
+            game.scorecard.upper_total,
+        )
+        return max(values, key=lambda category: values[category].total)
+
+
+class FullGameDP(RecordingDP):
+    """Compare every legal recording and reroll using the same scorecard recurrence."""
+
+    def _turn(
+        self,
+        mask: int,
+        upper: int,
+        categories: tuple[Category, ...],
+        weights: tuple[int, ...],
+    ) -> float:
+        record = self._best_record_values(mask, upper, categories)
+        values = record
+        for _ in range(REROLLS_PER_TURN):
+            values = self._best_decision_values(record, self._hold_expectations(values))
+        return self._first_roll_value(values, weights)
+
+    def _best_decision_values(
+        self, record: list[float], outcomes: list[float]
+    ) -> list[float]:
+        return [
+            max(record_value, max(map(outcomes.__getitem__, holds)))
+            for record_value, holds in zip(record, self._reroll_holds, strict=True)
+        ]
+
+    @lru_cache(maxsize=4096)
+    def _decision_outcomes(self, mask: int, upper: int) -> tuple[list[float], ...]:
+        categories = tuple(category for category in Category if mask & (1 << category))
+        record = self._best_record_values(mask, upper, categories)
+        stages = []
+        values = record
+        for _ in range(REROLLS_PER_TURN):
+            outcomes = self._hold_expectations(values)
+            stages.append(outcomes)
+            values = self._best_decision_values(record, outcomes)
+        return tuple(stages)
+
+    def move(self, game: Game) -> Decision:
+        counts = dice_counts(game.dice)
+        mask = open_categories_mask(game.scorecard)
+        upper = min(game.scorecard.upper_total, UPPER_BONUS_THRESHOLD)
+        records = self.record_values(counts, mask, upper)
+        category = max(records, key=lambda choice: records[choice].total)
+        if not game.rerolls_remaining:
+            return category
+        outcomes = self._decision_outcomes(mask, upper)[game.rerolls_remaining - 1]
+        legal = self._reroll_holds[self._index[counts] - self._first_roll]
+        best = max(legal, key=outcomes.__getitem__)
+        if outcomes[best] > records[category].total + 1e-12:
+            return reroll_positions(game.dice, self._histograms[best])
+        return category
+
+    def choice_loss(self, game: Game, decision: Decision) -> float:
+        counts = dice_counts(game.dice)
+        mask = open_categories_mask(game.scorecard)
+        upper = min(game.scorecard.upper_total, UPPER_BONUS_THRESHOLD)
+        records = self.record_values(counts, mask, upper)
+        best = max(value.total for value in records.values())
+        if not game.rerolls_remaining:
+            return best - records[decision].total
+        outcomes = self._decision_outcomes(mask, upper)[game.rerolls_remaining - 1]
+        legal = self._reroll_holds[self._index[counts] - self._first_roll]
+        best = max(best, max(map(outcomes.__getitem__, legal)))
+        if isinstance(decision, Category):
+            return best - records[decision].total
+        kept = dice_counts(
+            tuple(face for pos, face in enumerate(game.dice, 1) if pos not in decision)
+        )
+        return best - outcomes[self._index[kept]]

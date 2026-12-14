@@ -86,15 +86,19 @@ def expected_move(game: Game, *, last_hold: HoldSelector | None = None) -> Decis
     if game.rerolls_remaining == 1 and last_hold is not None:
         held = last_hold(counts, category)
 
+    return reroll_positions(game.dice, held) or _best_open_category(game)
+
+
+def reroll_positions(dice: tuple[int, ...], held: Hold) -> tuple[int, ...]:
     # Use the first positions for repeated faces to realize the chosen counts.
     keep = list(held)
     reroll = []
-    for position, face in enumerate(game.dice, 1):
+    for position, face in enumerate(dice, 1):
         if keep[face - 1]:
             keep[face - 1] -= 1
         else:
             reroll.append(position)
-    return tuple(reroll) if reroll else _best_open_category(game)
+    return tuple(reroll)
 
 
 def load_policy(name: str, checkpoint: Path | None = None) -> Policy:
