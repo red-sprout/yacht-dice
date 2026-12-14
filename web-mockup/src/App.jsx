@@ -53,26 +53,78 @@ function Action({ icon: Icon, children, secondary = false, className = '', ...pr
   </button>
 }
 
+function AgentPicker({ index, choices, selected, onSelect }) {
+  const [open, setOpen] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
+  const trigger = useRef(null)
+  const label = `${index + 1}번 자리 AI 종류`
+  const helpId = `agent-help-${index}`
+  const optionsId = `agent-options-${index}`
+  return <div className="agent-picker" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setOpen(false)
+      setShowHelp(false)
+    }
+  }} onKeyDown={event => {
+    if (event.key === 'Escape' && (open || showHelp)) {
+      event.preventDefault()
+      setOpen(false)
+      setShowHelp(false)
+      trigger.current?.focus()
+    }
+  }}>
+    <span>AI 종류</span>
+    <div className="agent-picker-controls">
+      <button type="button" ref={trigger} aria-label={`${label}, ${selected?.name ?? ''}`}
+        aria-expanded={open} aria-controls={optionsId} aria-describedby={helpId}
+        onClick={() => { setOpen(!open); setShowHelp(false) }}>{selected?.name}</button>
+      <button type="button" className="agent-help" aria-label="선택한 AI 설명" aria-controls={helpId}
+        aria-expanded={showHelp} onClick={() => setShowHelp(!showHelp)}><CircleHelp size={17} aria-hidden="true" /></button>
+      <p className="agent-description" id={helpId} data-visible={showHelp}>{selected?.objective}</p>
+    </div>
+    <div id={optionsId} className="agent-options" role="group" aria-label={label} hidden={!open}>
+      {choices.map(agent => <div className="agent-option" key={agent.id}>
+        <button type="button" aria-pressed={agent.id === selected?.id}
+          aria-describedby={`${helpId}-${agent.id}`} onClick={() => {
+            onSelect(agent.id)
+            setOpen(false)
+            trigger.current?.focus()
+          }}>{agent.name}</button>
+        <p className="agent-description" id={`${helpId}-${agent.id}`}>{agent.objective}</p>
+      </div>)}
+    </div>
+  </div>
+}
+
 function Setup({ agents, close, begin, error }) {
   const dialog = useRef(null)
-  const defaultAgent = agents[0]?.id ?? null
   const [count, setCount] = useState(2)
   const [aiCount, setAiCount] = useState(agents.length ? 1 : 0)
-  const [seats, setSeats] = useState(() => makeSeats(2, agents.length ? 1 : 0, [], defaultAgent))
+  const [seats, setSeats] = useState(() => makeSeats(2, agents.length ? 1 : 0))
   const [busy, setBusy] = useState(false)
   useEffect(() => { dialog.current.showModal() }, [])
+  const order = ['versus-dp', 'mean-dp', '250-dp', '280-dp', 'dp-imitation', 'rule-based']
+  const choices = agents.filter(agent => count >= (agent.minSeats ?? 1))
+    .sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id))
+  const defaultAgent = choices.find(agent => agent.defaultSeatCounts?.includes(count))
+    ?? choices.find(agent => agent.id === 'mean-dp') ?? choices[0]
+  const agentOf = id => choices.find(agent => agent.id === id) ?? defaultAgent
 
   function change(nextCount, nextAi) {
     const ai = agents.length ? Math.max(0, Math.min(nextCount, nextAi)) : 0
     setCount(nextCount)
     setAiCount(ai)
-    setSeats(current => makeSeats(nextCount, ai, current, defaultAgent))
+    setSeats(current => makeSeats(nextCount, ai, current))
   }
   const changeSeat = (index, fields) => setSeats(current => current.map((seat, i) => i === index ? { ...seat, ...fields } : seat))
-  const agentOf = id => agents.find(agent => agent.id === id)
 
   return <dialog ref={dialog} className="setup" onCancel={close} aria-labelledby="setup-title">
-    <form onSubmit={async event => { event.preventDefault(); setBusy(true); await begin(seats); setBusy(false) }}>
+    <form onSubmit={async event => {
+      event.preventDefault()
+      setBusy(true)
+      await begin(seats.map(seat => ({ ...seat, agentId: seat.type === 'ai' ? agentOf(seat.agentId)?.id : null })))
+      setBusy(false)
+    }}>
       <div className="dialog-head"><h2 id="setup-title">새 게임</h2>
         <button type="button" className="icon-button" onClick={close} aria-label="새 게임 닫기"><X size={20} /></button>
       </div>
@@ -91,18 +143,13 @@ function Setup({ agents, close, begin, error }) {
         {seats.map((seat, i) => <div className="setup-seat" key={i}>
           <span className="seat-icon"><SeatIcon seat={seat} size={17} /></span>
           <label><span>{i + 1}번 자리 · {seat.type === 'ai' ? 'AI' : '사람'}</span>
-            <input aria-label={`${i + 1}번 자리 이름`} value={seat.name} onChange={event => changeSeat(i, { name: event.target.value })} maxLength={16} />
+            <input aria-label={`${i + 1}번 자리 이름`} value={seat.name} onChange={event => changeSeat(i, { name: event.target.value })} maxLength={20} />
           </label>
-          {seat.type === 'ai' ? <label><span>AI 종류</span><select aria-label={`${i + 1}번 자리 AI 종류`} aria-describedby={`agent-note-${i}`}
-            value={seat.agentId ?? ''} onChange={event => changeSeat(i, { agentId: event.target.value })}>
-            {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-          </select></label> : <span />}
-          {seat.type === 'ai' && <p className="agent-note" id={`agent-note-${i}`}>{agentOf(seat.agentId)?.objective}<small>{agentOf(seat.agentId)?.policyVersion}</small></p>}
+          {seat.type === 'ai' && <AgentPicker index={i} choices={choices} selected={agentOf(seat.agentId)}
+            onSelect={agentId => changeSeat(i, { agentId })} />}
         </div>)}
       </div>
-      <p className="setup-note">{agents.length
-        ? `AI 자리는 서버의 ${withSubject(agents.map(agent => agent.name).join(', '))} 둡니다.${agents.some(agent => agent.id === '250-dp') ? '' : ' 250점 DP와 280점 DP는 서버가 표를 다 만들면 목록에 나오며, 창을 다시 열면 목록을 새로 받습니다.'}`
-        : '연결된 AI가 없어 사람 자리만 만들 수 있습니다.'}</p>
+      {!agents.length && <p className="setup-note">연결된 AI 없음</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-foot"><span>{gameMode(count, aiCount)} · 사람 {count - aiCount}명, AI {aiCount}명</span>
         <Action icon={Play} type="submit" disabled={busy}>게임 시작</Action></div>
@@ -632,11 +679,12 @@ function DecisionStats({ decisions, agentName }) {
       <p>실제 경기에서 AI가 둔 결정 {number(decisions.reduce((sum, row) => sum + row.decisions, 0))}개 · 끝나지 않은 게임 포함</p></div></div>
     {decisions.length ? <div className="table-wrap"><table className="data-table decision-table">
       <thead><tr><th scope="col">AI · policy 버전</th><th scope="col">결정 수</th><th scope="col">p50 latency</th><th scope="col">p95 latency</th>
-        <th scope="col">최대</th><th scope="col">Timeout rate</th><th scope="col">Fallback rate</th><th scope="col">Invalid actions</th></tr></thead>
+        <th scope="col">최대</th><th scope="col">Timeout rate</th><th scope="col">Fallback rate</th><th scope="col">평균 점수형 전환</th><th scope="col">Invalid actions</th></tr></thead>
       <tbody>{decisions.map(row => <tr key={`${row.agentId} ${row.policyVersion}`}>
         <th scope="row">{agentName(row.agentId)}<small>{row.policyVersion}</small></th>
         <td>{number(row.decisions)}</td><td>{ms(row.p50Ms)}</td><td>{ms(row.p95Ms)}</td><td>{ms(row.maxMs)}</td>
-        <td>{rate(row.timeouts, row.decisions)}</td><td>{rate(row.fallbacks, row.decisions)}</td><td>{number(row.invalidActions)}건</td>
+        <td>{rate(row.timeouts, row.decisions)}</td><td>{rate(row.fallbacks, row.decisions)}</td>
+        <td>{number(row.meanFallbacks ?? 0)}건</td><td>{number(row.invalidActions)}건</td>
       </tr>)}</tbody></table></div>
       : <p className="empty">아직 AI 결정이 없습니다. AI 자리가 있는 게임을 진행하면 여기에 쌓입니다.</p>}
     <SourceLine>latency는 서버가 AI에 상태를 넘긴 뒤 답을 받기까지의 시간이고, p50과 p95는 실제 결정 시간 중 하나입니다(nearest-rank). 기본 제한 1초 안에 답하지 않은 결정은 timeout, 규칙에 어긋난 행동은 Invalid action으로 셉니다. 이 두 경우와 AI 오류에서는 규칙 기반 AI가 대신 두고, 이를 fallback으로 셉니다.</SourceLine>

@@ -12,6 +12,7 @@ import yachtdice.adapter.out.agent.ImitationAgentPolicy
 import yachtdice.adapter.out.agent.MeanDpAgentPolicy
 import yachtdice.adapter.out.agent.RuleBasedAgentPolicy
 import yachtdice.adapter.out.agent.TargetDpAgentPolicy
+import yachtdice.adapter.out.agent.VersusAgentPolicy
 import yachtdice.adapter.out.dice.PythonDiceTapeSource
 import yachtdice.adapter.out.persistence.JdbcDecisionLogRepository
 import yachtdice.adapter.out.persistence.JdbcGameRepository
@@ -39,9 +40,18 @@ class GameConfiguration {
      * Set yacht.target-dp.enabled=false to leave them out, for example on a machine with little memory.
      */
     @Bean
-    fun agentPolicy(@Value("\${yacht.target-dp.enabled:true}") targetDp: Boolean): AgentPolicyPort {
-        val ready = listOf(MeanDpAgentPolicy.build(), ImitationAgentPolicy.load(), RuleBasedAgentPolicy())
-        return CombinedAgentPolicy(if (targetDp) ready + TargetDpAgentPolicy.background() else ready)
+    fun agentPolicy(
+        @Value("\${yacht.target-dp.enabled:true}") targetDp: Boolean,
+        @Value("\${yacht.agent.timeout-ms:1000}") timeoutMs: Long,
+        @Value("\${yacht.versus.budget-ms:100}") versusBudgetMs: Long,
+    ): AgentPolicyPort {
+        val mean = MeanDpAgentPolicy.build()
+        val ready = listOf(mean, ImitationAgentPolicy.load(), RuleBasedAgentPolicy())
+        if (!targetDp) return CombinedAgentPolicy(ready)
+        val target = TargetDpAgentPolicy.background()
+        val fixed = ready + target
+        val budget = Duration.ofMillis(minOf(versusBudgetMs, timeoutMs / 2).coerceAtLeast(0))
+        return CombinedAgentPolicy(fixed + VersusAgentPolicy(mean, CombinedAgentPolicy(fixed), target::available, budget))
     }
 
     @Bean

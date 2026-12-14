@@ -2,6 +2,7 @@ package yachtdice.adapter.out.agent
 
 import yachtdice.domain.game.Category
 import yachtdice.domain.game.Rules
+import java.util.concurrent.ConcurrentHashMap
 import java.util.stream.IntStream
 
 /**
@@ -19,6 +20,7 @@ class MeanDp private constructor() {
     private val rerollHolds = DiceTables.rerollHolds
     private val scores = DiceTables.scores // [category][roll]
     private val turnValues = DoubleArray(MASKS * UPPERS) { Double.NaN }
+    private val outcomesByCard = ConcurrentHashMap<Int, List<DoubleArray>>()
 
     init {
         for (upper in 0..Rules.UPPER_BONUS_THRESHOLD) turnValues[upper] = 0.0
@@ -65,7 +67,11 @@ class MeanDp private constructor() {
         if (rerollsLeft == 0) return record
         require(rerollsLeft in 1..Rules.REROLLS_PER_TURN)
 
-        val outcomes = decisionOutcomes(openMask, upper)[rerollsLeft - 1]
+        val key = openMask * UPPERS + upper
+        val stages = outcomesByCard[key] ?: if (outcomesByCard.size < 8192) {
+            outcomesByCard.computeIfAbsent(key) { decisionOutcomes(openMask, upper) }
+        } else decisionOutcomes(openMask, upper)
+        val outcomes = stages[rerollsLeft - 1]
         var bestHold = -1
         for (hold in rerollHolds[roll]) if (bestHold < 0 || outcomes[hold] > outcomes[bestHold]) bestHold = hold
         if (outcomes[bestHold] > bestRecord + 1e-12) {

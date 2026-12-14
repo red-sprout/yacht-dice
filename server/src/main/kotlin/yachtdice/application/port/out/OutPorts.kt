@@ -5,6 +5,8 @@ import yachtdice.domain.game.Category
 import yachtdice.domain.game.DiceTape
 import yachtdice.domain.game.Game
 import yachtdice.domain.game.Scorecard
+import yachtdice.domain.game.TurnEvent
+import yachtdice.domain.game.Seat
 import yachtdice.domain.match.MatchRecord
 
 interface GameRepository {
@@ -40,19 +42,35 @@ data class AgentDescriptor(
     val objective: String,
     val policyVersion: String,
     val evaluationId: String?,
+    val minSeats: Int = 1,
+    val defaultSeatCounts: Set<Int> = emptySet(),
 )
 
-/** What an agent sees before it decides: only the seat in turn and its own scorecard. */
-data class DecisionState(val dice: List<Int>, val rerollsLeft: Int, val scorecard: Scorecard)
+data class PublicMatch(
+    val seatIndex: Int,
+    val seats: List<Seat>,
+    val scorecards: List<Scorecard>,
+    val history: List<TurnEvent>,
+)
+
+data class DecisionState(
+    val dice: List<Int>,
+    val rerollsLeft: Int,
+    val scorecard: Scorecard,
+    val match: PublicMatch? = null,
+)
 
 sealed interface AgentDecision {
     data class Record(val category: Category) : AgentDecision
     data class Reroll(val positions: List<Int>) : AgentDecision
 }
 
+data class PolicyDecision(val move: AgentDecision, val meanFallback: Boolean = false)
+
 /** The policies that can take an agent seat. Only connected policies are listed. */
 interface AgentPolicyPort {
     fun agents(): List<AgentDescriptor>
     fun find(agentId: String): AgentDescriptor? = agents().firstOrNull { it.id == agentId }
     fun decide(agentId: String, state: DecisionState): AgentDecision
+    fun decideWithDetails(agentId: String, state: DecisionState): PolicyDecision = PolicyDecision(decide(agentId, state))
 }

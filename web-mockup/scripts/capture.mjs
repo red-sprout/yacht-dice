@@ -59,7 +59,7 @@ const helpers = `
   window.until = async test => { for (let i = 0; i < 400; i++) { if (test()) return; await sleep(25) } throw new Error('timeout') };
   window.setupGame = async (count, ai) => {
     await until(() => button('새 게임') && !button('새 게임').disabled);
-    button('새 게임').click(); await until(() => document.querySelector('dialog.setup .setup-note'));
+    button('새 게임').click(); await until(() => document.querySelector('dialog.setup .setup-seats'));
     const d = document.querySelector('dialog.setup');
     [...d.querySelectorAll('.segments button')].find(b => b.textContent === count + '명').click(); await sleep(30);
     for (let i = 0; i < 4; i++) {
@@ -96,6 +96,7 @@ const phone = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }
 
 async function scene(file, viewport, query, script, { fullPage = false } = {}) {
   await send('Emulation.setDeviceMetricsOverride', viewport)
+  await send('Emulation.setTouchEmulationEnabled', { enabled: viewport.mobile })
   await send('Page.navigate', { url: `${base}/?${query}` })
   await sleep(600)
   await run('localStorage.clear(); sessionStorage.clear()')
@@ -119,7 +120,7 @@ async function scene(file, viewport, query, script, { fullPage = false } = {}) {
 const seed = 'seed=2302&ai-delay=10'
 try {
   await send('Page.enable')
-  await scene('web-mockup-setup.png', desktop, seed, `await setupGame(2, 1)`)
+  await scene('web-mockup-setup.png', desktop, seed, `await setupGame(2, 1); document.querySelector('.agent-help').click()`)
   await scene('web-mockup-game.png', desktop, seed, `
     await setupGame(2, 1); await startGame(); await playHuman(5);
     document.querySelectorAll('.die-button')[0].click(); document.querySelectorAll('.die-button')[2].click(); await sleep(30);
@@ -132,7 +133,8 @@ try {
     await setupGame(1, 0); await startGame(); await playHuman();
     await setupGame(3, 1); await startGame(); await playHuman();
     await menu('모니터링'); await tab('경기 기록'); await until(() => document.querySelector('#decisions-title'))`, { fullPage: true })
-  await scene('web-mockup-mobile-setup.png', phone, seed, `await setupGame(2, 1)`)
+  await scene('web-mockup-mobile-setup.png', phone, seed, `
+    await setupGame(2, 1); document.querySelector('.agent-picker-controls button').click()`)
   await scene('web-mockup-mobile-game.png', phone, seed, `
     await setupGame(4, 2); await startGame(); await playHuman(4);
     document.querySelectorAll('.die-button')[2].click(); await sleep(30);

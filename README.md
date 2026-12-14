@@ -10,14 +10,16 @@ The [web game and AI monitoring document](docs/web-mockup.md) covers the React s
 The web game has two parts. The Kotlin Spring Boot server in `server/` owns the
 rules: turns, dice, legal moves, scores, the upper bonus, rankings and the match
 history. The React app in `web-mockup/` shows the state the server returns and
-sends the player's choices back. An AI seat plays one of five connected
+sends the player's choices back. An AI seat plays one of six connected
 policies: the average DP, ported from `FullGameDP` in
 `src/yacht_dice/recording_dp.py`; the 250-point and 280-point DP, ported from
 `docs/analysis/yacht-dp/oracle.cpp`; and the DP imitation model, the MLX
 network of `src/yacht_dice/train_imitation.py` run in Kotlin without MLX. Its
 weights, `artifacts/serving/dp-imitation-80000-seed-100.safetensors`, are the
 one checkpoint kept in git, and the server build packages them into the jar.
-The fifth is the rule-based player, `heuristic_move` in `src/yacht_dice/agents.py`.
+The rule-based player ports `heuristic_move` from `src/yacht_dice/agents.py`.
+The versus player uses public scorecards and paired rollouts to choose moves
+for two to four seats. See the [versus policy and paired evaluation](docs/versus-agent.md).
 
 You need Java 21 for the server and Node.js 18 or later for the web app. Vite 6
 accepts Node 18, 20 and 22 or later. CI uses Java 21 (Temurin) and Node 24. Run
@@ -42,8 +44,8 @@ The first Gradle run downloads Gradle and the server's libraries.
 Start the game server. It builds the average DP tables and loads the
 imitation model in about a second, then listens on <http://127.0.0.1:8080>. The 250-point and 280-point DP tables take
 220 MB more and about 25 seconds on the MacBook or a minute on the Dell to
-build; the server builds them in the background and lists those two AIs once
-they are ready. Games, finished matches and every AI decision are stored in the
+build. The server adds both target policies and the versus policy to the list
+when the tables are ready. Games, finished matches and every AI decision are stored in the
 H2 database file `server/data/yacht-dice.mv.db`, so a game in progress carries on
 after a restart. Flyway creates the tables on first start, and matches from an
 older `server/data/matches.jsonl` are copied in once. Stop it with Ctrl+C.
@@ -52,7 +54,8 @@ older `server/data/matches.jsonl` are copied in once. Stop it with Ctrl+C.
 server/gradlew -p server bootRun
 ```
 
-On a machine with little memory, leave the 250-point and 280-point DP out.
+On a machine with little memory, disable the target DP tables. The two target
+policies and the versus policy then stay out of the list.
 
 ```sh
 server/gradlew -p server bootRun --args="--yacht.target-dp.enabled=false"

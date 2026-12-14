@@ -13,8 +13,10 @@ import java.util.concurrent.CompletableFuture
  * agents once the build has finished.
  */
 class TargetDpAgentPolicy(private val dp: CompletableFuture<TargetDp>) : AgentPolicyPort {
+    fun available(): TargetDp? = if (dp.isDone && !dp.isCompletedExceptionally) dp.join() else null
+
     override fun agents(): List<AgentDescriptor> =
-        if (dp.isDone && !dp.isCompletedExceptionally) TARGETS.map { it.descriptor } else emptyList()
+        if (available() != null) TARGETS.map { it.descriptor } else emptyList()
 
     override fun decide(agentId: String, state: DecisionState): AgentDecision {
         val target = TARGETS.firstOrNull { it.descriptor.id == agentId } ?: throw IllegalArgumentException("Unknown agent $agentId")
@@ -34,8 +36,8 @@ class TargetDpAgentPolicy(private val dp: CompletableFuture<TargetDp>) : AgentPo
         const val POLICY_VERSION_280 = "target-dp-kotlin-1 (oracle.cpp, P280 0.0039089)"
 
         val TARGETS = listOf(
-            Target(250, AgentDescriptor("250-dp", "250점 DP", "최종 총점 250점 이상 확률 최대화", POLICY_VERSION_250, "250-dp")),
-            Target(280, AgentDescriptor("280-dp", "280점 DP", "최종 총점 280점 이상 확률 최대화", POLICY_VERSION_280, "280-dp")),
+            Target(250, AgentDescriptor("250-dp", "250점 도전", "250점 이상 받을 확률이 높은 수를 고릅니다.", POLICY_VERSION_250, "250-dp")),
+            Target(280, AgentDescriptor("280-dp", "280점 도전", "280점 이상 받을 확률이 높은 수를 고릅니다.", POLICY_VERSION_280, "280-dp")),
         )
 
         private val log = LoggerFactory.getLogger(TargetDpAgentPolicy::class.java)

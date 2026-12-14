@@ -13,6 +13,7 @@ import yachtdice.adapter.out.agent.MeanDpAgentPolicy
 import yachtdice.adapter.out.agent.RuleBasedAgentPolicy
 import yachtdice.adapter.out.agent.TargetDp
 import yachtdice.adapter.out.agent.TargetDpAgentPolicy
+import yachtdice.adapter.out.agent.VersusAgentPolicy
 import yachtdice.adapter.out.agent.items
 import java.net.URI
 import java.net.http.HttpClient
@@ -57,13 +58,44 @@ class GameApiTest {
         TargetDp.shared().join()
         val (status, agents) = call("GET", "/api/agents")
         assertEquals(200, status)
-        assertEquals(listOf("mean-dp", "dp-imitation", "rule-based", "250-dp", "280-dp"), agents.items().map { it["id"].asString() })
+        assertEquals(listOf("mean-dp", "dp-imitation", "rule-based", "250-dp", "280-dp", VersusAgentPolicy.ID),
+            agents.items().map { it["id"].asString() })
+        assertEquals("신경망형", agents[1]["name"].asString())
+        assertEquals(2, agents[5]["minSeats"].asInt())
         assertEquals(ImitationAgentPolicy.POLICY_VERSION, agents[1]["policyVersion"].asString())
         assertEquals(RuleBasedAgentPolicy.POLICY_VERSION, agents[2]["policyVersion"].asString())
         assertEquals(TargetDpAgentPolicy.POLICY_VERSION_280, agents[4]["policyVersion"].asString())
         val (refused, error) = call("POST", "/api/games", mapOf("seats" to listOf(mapOf("name" to "AI", "agentId" to "best-dp"))))
         assertEquals(400, refused)
         assertEquals("INVALID_SETUP", error["code"].asString())
+        assertEquals(400, call("POST", "/api/games", mapOf(
+            "seats" to listOf(mapOf("name" to "AI", "agentId" to VersusAgentPolicy.ID)),
+        )).first)
+    }
+
+    @Test
+    fun `versus finishes two through four seats and keeps its chosen name and version`() {
+        TargetDp.shared().join()
+        for (size in 2..4) {
+            val seats = listOf(mapOf("name" to "루키", "agentId" to VersusAgentPolicy.ID)) +
+                List(size - 1) { mapOf("name" to "기준 ${it + 1}", "agentId" to "mean-dp") }
+            val (status, started) = call("POST", "/api/games", mapOf("seed" to 3201001, "seats" to seats))
+            assertEquals(201, status)
+            var game = started
+            val id = game["id"].asString()
+            while (!game["finished"].asBoolean()) {
+                val (stepped, next) = call("POST", "/api/games/$id/agent-step", mapOf("version" to game["version"].asLong()))
+                assertEquals(200, stepped)
+                game = next
+            }
+            assertEquals(size * 12, game["history"].items().count { it["kind"].asString() == "RECORD" })
+            val saved = call("GET", "/api/matches").second.items().single { it["gameId"].asString() == id }
+            assertEquals("루키", saved["seats"][0]["name"].asString())
+            assertEquals(VersusAgentPolicy.VERSION, saved["seats"][0]["policyVersion"].asString())
+        }
+        val stats = call("GET", "/api/decisions/stats").second.items().single { it["agentId"].asString() == VersusAgentPolicy.ID }
+        assertEquals(0, stats["fallbacks"].asInt())
+        assertTrue(stats["meanFallbacks"].asInt() >= 0)
     }
 
     @Test

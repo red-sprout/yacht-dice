@@ -15,9 +15,12 @@ class DiceTape(faces: IntArray) {
 
     /** [turn] counts from 0, [stage] is 0 for the first roll, [position] counts from 1. */
     fun face(turn: Int, stage: Int, position: Int): Int =
-        faces[(turn * (Rules.REROLLS_PER_TURN + 1) + stage) * Rules.DICE_COUNT + position - 1]
+        faces[index(turn, stage, position)]
 
     companion object {
         const val SIZE = Rules.TURNS * (Rules.REROLLS_PER_TURN + 1) * Rules.DICE_COUNT
+
+        fun index(turn: Int, stage: Int, position: Int): Int =
+            (turn * (Rules.REROLLS_PER_TURN + 1) + stage) * Rules.DICE_COUNT + position - 1
     }
 }

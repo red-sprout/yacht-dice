@@ -12,8 +12,8 @@ import yachtdice.application.port.out.DecisionState
 class MeanDpAgentPolicy(private val dp: MeanDp) : AgentPolicyPort {
     private val descriptor = AgentDescriptor(
         id = AGENT_ID,
-        name = "평균 DP",
-        objective = "최종 총점의 기댓값 최대화",
+        name = "평균 점수형",
+        objective = "내 최종 점수의 기댓값이 가장 높은 수를 고릅니다.",
         policyVersion = POLICY_VERSION,
         evaluationId = "mean-dp",
     )

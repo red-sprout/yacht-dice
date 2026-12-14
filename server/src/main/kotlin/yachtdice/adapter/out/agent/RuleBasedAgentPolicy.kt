@@ -14,7 +14,7 @@ class RuleBasedAgentPolicy : AgentPolicyPort {
     private val descriptor = AgentDescriptor(
         id = AGENT_ID,
         name = "규칙 기반",
-        objective = "지금 가장 높은 칸을 노리고 그 칸에 맞는 눈만 남기는 규칙",
+        objective = "지금 점수가 높은 칸을 노리고 그 칸에 맞는 주사위를 남깁니다.",
         policyVersion = POLICY_VERSION,
         evaluationId = "heuristic",
     )

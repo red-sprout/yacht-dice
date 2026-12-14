@@ -10,8 +10,8 @@ import yachtdice.application.port.out.DecisionState
 class ImitationAgentPolicy(val model: ImitationModel) : AgentPolicyPort {
     private val descriptor = AgentDescriptor(
         id = AGENT_ID,
-        name = "DP 모방 모델",
-        objective = "평균 DP의 선택을 배운 신경망, 8만 회 학습",
+        name = "신경망형",
+        objective = "미리 학습한 신경망으로 남길 주사위와 기록할 칸을 고릅니다.",
         policyVersion = POLICY_VERSION,
         evaluationId = "imitation-80000",
     )

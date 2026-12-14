@@ -1,12 +1,12 @@
 # 요트 다이스 웹 게임과 AI 모니터링
 
-React 화면에서 1~4명이 사람과 AI 자리를 섞어 한 판을 끝까지 진행합니다. 규칙은 Kotlin Spring Boot 서버(`server/`)가 판정합니다. 차례, 주사위, 합법 행동, 점수, 상단 보너스, 순위를 모두 서버 도메인이 계산하고, React는 서버가 준 상태와 기록 후보를 표시한 뒤 고른 행동만 보냅니다. AI 자리는 평균 DP, DP 모방 모델, 규칙 기반, 250점 DP, 280점 DP 중에서 고릅니다. 평균 DP는 Python의 `FullGameDP`를, 고점 DP 두 개는 공통 시드 평가에 쓴 C++ 코드 `oracle.cpp`를 Kotlin으로 옮긴 것입니다. DP 모방 모델은 MLX로 학습한 신경망을 서버가 Kotlin으로 직접 계산하고, 규칙 기반은 Python의 `heuristic_move`를 옮긴 것입니다. 끝난 경기는 서버의 경기 기록에 policy 버전과 함께 남습니다. 모니터링의 AI 평가와 AI 선택 보기는 저장소의 공통 시드 평가 결과를 그대로 읽습니다.
+React 화면에서 1~4명이 사람과 AI 자리를 섞어 한 판을 진행합니다. Kotlin Spring Boot 서버가 차례, 주사위, 합법 행동, 점수, 상단 보너스와 순위를 정합니다. React는 서버의 게임 상태와 기록 후보를 보여주고 선택한 행동을 보냅니다. 끝난 경기는 자리마다 사용한 policy 버전과 함께 저장합니다. AI 평가와 AI 선택 보기는 저장소의 공통 시드 결과를 읽습니다.
 
 ## 게임
 
 | 화면 | 표시와 조작 |
 | --- | --- |
-| 새 게임 | 전체 인원 1~4명과 그중 AI 자리 수를 고르고, 나머지는 사람 자리입니다. 기본값은 사람 1명과 평균 DP 1명입니다. AI 종류에는 서버의 `/api/agents`가 알려 준 연결된 AI만 나오며, 지금은 평균 DP, DP 모방 모델, 규칙 기반, 250점 DP, 280점 DP입니다. 고른 AI 아래에 목표와 policy 버전이 보입니다. 250점 DP와 280점 DP는 서버가 표를 다 만든 뒤 목록에 나오므로, 화면은 새 게임 창을 열 때마다 목록을 다시 받습니다. 서버에 연결할 수 없으면 실행 방법을 안내합니다. |
+| 새 게임 | 전체 인원과 AI 자리 수를 고릅니다. 자리 이름과 AI 종류는 따로 바꿉니다. AI 종류에 마우스를 올리거나 키보드로 이동하면 한 줄 설명이 나옵니다. 휴대전화에서는 설명 버튼을 눌러 확인합니다. 목록에는 서버에서 준비된 AI만 나옵니다. |
 | 경기 | 주사위를 눌러 남기면 자물쇠, `남김` 라벨, 테두리가 함께 표시됩니다. 남긴 주사위는 그 턴이 끝날 때까지 유지됩니다. `다시 굴리기`는 남기지 않은 위치를 서버에 보내며, 턴마다 두 번까지입니다. 첫 굴림 직후에도 기록할 수 있습니다. |
 | 기록 | 현재 차례의 빈칸에는 서버가 계산한 기록 점수가 점선 테두리 안에 나오고, 상단 보너스를 새로 받는 칸에는 `+35`가 붙습니다. 칸을 고르면 서버가 준 `총점 51 → 65`를 확인한 뒤 `기록`으로 확정합니다. 0점도 기록이며 채운 칸은 다시 고를 수 없습니다. |
 | AI 차례 | 화면이 서버에 한 걸음씩 요청하고, 그 자리의 AI가 다시 굴리기나 기록 중 하나를 고릅니다. 다시 굴릴 때 남긴 주사위도 자물쇠로 보입니다. |
@@ -14,9 +14,9 @@ React 화면에서 1~4명이 사람과 AI 자리를 섞어 한 판을 끝까지 
 
 ![전체 인원, AI 자리, 연결된 AI를 고르는 새 게임 화면](figures/web-mockup-setup.png)
 
-![사람과 평균 DP의 대전. 남긴 주사위에는 자물쇠와 테두리, 고른 칸에는 채운 배경과 체크가 표시됩니다.](figures/web-mockup-game.png)
+![사람과 AI의 대전. 남긴 주사위에는 자물쇠와 테두리, 고른 칸에는 채운 배경과 체크가 표시됩니다.](figures/web-mockup-game.png)
 
-![사람과 평균 DP 대전의 결과와 최종 점수표](figures/web-mockup-result.png)
+![사람과 AI 대전의 결과와 최종 점수표](figures/web-mockup-result.png)
 
 점수표는 종이 점수표처럼 참가자를 열로 두고 에이스, 듀얼, 트리플, 쿼드, 펜타, 헥사, 상단 합계, 상단 보너스, 초이스, 포커, 풀 하우스, 스몰 스트레이트, 라지 스트레이트, 요트, 총점 순서로 행을 둡니다. 칸은 세 가지로 구분합니다. 현재 차례의 빈칸은 점선 테두리 버튼이고, 그중 0점 후보는 숫자를 흐리게 씁니다. 채운 칸은 테두리 없는 숫자이며 0점도 같은 모양입니다. 다른 참가자의 빈칸은 대시입니다. 현재 차례의 열은 굵은 테두리와 `차례` 라벨로 표시합니다. 점수 규칙은 [규칙 문서](v1-rules.md)를 따릅니다.
 
@@ -36,10 +36,11 @@ React 화면에서 1~4명이 사람과 AI 자리를 섞어 한 판을 끝까지 
 
 | AI 종류 | 목표 | 이번 연결 | 공통 시드 평가 |
 | --- | --- | --- | --- |
-| 평균 DP | 최종 총점 기댓값 최대화 | 연결. 서버의 `MeanDpAgentPolicy` | `mean-dp` |
-| 250점 DP | 250점 이상 달성 확률 최대화 | 연결. 서버의 `TargetDpAgentPolicy` | `250-dp` |
-| 280점 DP | 280점 이상 달성 확률 최대화 | 연결. 서버의 `TargetDpAgentPolicy` | `280-dp` |
-| DP 모방 모델 | 모든 결정을 맡는 단일 신경망, 8만 회 학습 | 연결. 서버의 `ImitationAgentPolicy` | `imitation-80000`의 학습 시드 100 |
+| 대전형 | 상대 점수표를 보고 단독 1위 확률 최대화 | 서버의 `VersusAgentPolicy`. 2~4인 | [대전형 평가](versus-agent.md) |
+| 평균 점수형 | 최종 총점 기댓값 최대화 | 연결. 서버의 `MeanDpAgentPolicy` | `mean-dp` |
+| 250점 도전 | 250점 이상 달성 확률 최대화 | 연결. 서버의 `TargetDpAgentPolicy` | `250-dp` |
+| 280점 도전 | 280점 이상 달성 확률 최대화 | 연결. 서버의 `TargetDpAgentPolicy` | `280-dp` |
+| 신경망형 | 모든 결정을 맡는 단일 신경망, 8만 회 학습 | 연결. 서버의 `ImitationAgentPolicy` | `imitation-80000`의 학습 시드 100 |
 | 규칙 기반 | 지금 가장 높은 칸을 노리고 그 칸에 맞는 눈만 남김 | 연결. 서버의 `RuleBasedAgentPolicy` | 공통 시드 평가 없음. 같은 시드로 따로 대조 |
 
 평균 DP의 policy 버전은 `mean-dp-kotlin-1 (FullGameDP, 190.0414855)`입니다. 괄호 안의 수는 빈 점수표에서 시작할 때의 기대 총점이며, Python `FullGameDP.start_value()`와 같습니다. 250점 DP는 `target-dp-kotlin-1 (oracle.cpp, P250 0.0859060)`, 280점 DP는 `target-dp-kotlin-1 (oracle.cpp, P280 0.0039089)`이고, 괄호 안의 수는 빈 점수표에서 목표 점수 이상을 낼 확률입니다. DP 모방 모델은 `dp-imitation-kotlin-1 (80000 steps, seed 100, 256fabcc)`이고, 마지막 값은 가중치 파일 SHA-256의 앞 8자리입니다. DP 표나 동점 처리 방식을 바꾸면 버전을 올립니다.
@@ -156,7 +157,7 @@ Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 
 | Domain | `domain.game`, `domain.match` | `Game` 애그리거트가 자리(`Seat`), 점수표(`Scorecard`), 주사위 표(`DiceTape`), 차례, 남은 다시 굴리기, 이벤트 기록을 갖습니다. 합법 행동, 점수와 새로 받는 보너스, 종료, 공동 순위와 승패를 판정합니다. 명령을 받을 때마다 `version`이 1씩 오르고, 다른 버전을 적은 명령은 거절합니다. 규칙 버전은 `yacht-v1`입니다. |
 | Application | `application` | 유스케이스(`StartGame`, `GetGame`, `Reroll`, `RecordScore`, `PlayAgentStep`, `ListAgents`, `ListMatches`)를 `GameService`가 구현합니다. 명령은 게임별 잠금 안에서 실행하고, 마지막 칸이 채워지는 명령에서만 경기 기록을 한 번 남깁니다. |
 | Outbound port | `application.port.out` | `GameRepository`, `MatchRecordRepository`, `DecisionLogRepository`, `DiceTapeSource`, `SeedSource`, `AgentPolicyPort` |
-| Outbound adapter | `adapter.out` | H2 DB의 게임, 경기 기록, 결정 기록 저장소와 예전 JSON Lines 경기 파일 가져오기, Python과 같은 주사위 표, 평균 DP, 고점 DP, DP 모방 모델, 규칙 기반. AI 어댑터 네 개는 `CombinedAgentPolicy`로 묶어 하나의 `AgentPolicyPort`로 연결합니다 |
+| Outbound adapter | `adapter.out` | H2 DB의 게임, 경기 기록, 결정 기록 저장소와 예전 JSON Lines 경기 파일 가져오기, Python과 같은 주사위 표, 평균 DP, 고점 DP, DP 모방 모델, 규칙 기반. AI 어댑터는 `CombinedAgentPolicy`로 묶어 하나의 `AgentPolicyPort`로 연결합니다 |
 | Inbound adapter | `adapter.in.web` | REST 컨트롤러와 오류 응답 |
 
 | API | 하는 일 |
@@ -192,7 +193,7 @@ AI 차례가 오면 서버는 별도 스레드에서 AI에 결정을 요청하�
 | `ERROR` | AI가 오류를 냄. 예를 들어 서버를 다시 켠 직후 250점 DP 표가 아직 준비되지 않은 게임 |
 | `INVALID` | 규칙이 거절하는 행동을 냄. 거절된 행동은 게임을 바꾸지 않음 |
 
-`/api/decisions/stats`는 결정 기록을 AI와 policy 버전별로 묶어 결정 수, p50·p95·최대 latency, 각 결과의 건수를 돌려줍니다. p50과 p95는 nearest-rank 방식이라 실제로 걸린 결정 시간 중 하나입니다. 모니터링의 경기 기록 탭은 이 값을 `AI 결정 기록` 표로 보여 줍니다. AI 평가 탭의 Action regret와 응답 표는 공통 시드 평가 결과만 쓰므로, 실제 경기에서 잰 값과 섞지 않았습니다.
+`/api/decisions/stats`는 AI와 policy 버전별로 결정 수, p50과 p95 latency, 오류와 fallback을 돌려줍니다. 경기 기록의 `AI 결정 기록` 표에서 확인할 수 있습니다. 대전형이 자체 시간 예산이나 표본 차이를 보고 평균 점수형을 선택한 경우는 `평균 점수형 전환`으로 따로 셉니다.
 
 | 검증 | 결과 |
 | --- | --- |

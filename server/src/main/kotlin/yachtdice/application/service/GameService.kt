@@ -16,6 +16,8 @@ import yachtdice.application.port.out.DecisionState
 import yachtdice.application.port.out.DiceTapeSource
 import yachtdice.application.port.out.GameRepository
 import yachtdice.application.port.out.MatchRecordRepository
+import yachtdice.application.port.out.PolicyDecision
+import yachtdice.application.port.out.PublicMatch
 import yachtdice.application.port.out.SeedSource
 import yachtdice.domain.decision.DecisionLog
 import yachtdice.domain.decision.DecisionStats
@@ -73,6 +75,9 @@ class GameService(
             }
             val controller = request.agentId?.let { id ->
                 val agent = agents.find(id) ?: throw InvalidSetupException("연결되지 않은 AI입니다: $id")
+                if (command.seats.size < agent.minSeats) {
+                    throw InvalidSetupException("${agent.name}은 ${agent.minSeats}명 이상 경기에서 선택할 수 있습니다.")
+                }
                 Controller.Agent(agent.id, agent.policyVersion)
             } ?: Controller.Human
             Seat(index, name, controller)
@@ -101,11 +106,12 @@ class GameService(
             ?: throw GameRuleException(RuleError.NOT_YOUR_TURN)
         val seatIndex = game.currentSeatIndex
         val turn = game.currentTurn
-        val state = DecisionState(game.dice, game.rerollsLeft, game.scorecard(seatIndex))
+        val state = DecisionState(game.dice, game.rerollsLeft, game.scorecard(seatIndex),
+            PublicMatch(seatIndex, game.seats, game.scorecards, game.history))
         val started = System.nanoTime()
         var status = DecisionStatus.OK
-        var decision: AgentDecision? = try {
-            deciders.submit<AgentDecision> { agents.decide(controller.agentId, state) }.let { future ->
+        var decision: PolicyDecision? = try {
+            deciders.submit<PolicyDecision> { agents.decideWithDetails(controller.agentId, state) }.let { future ->
                 try {
                     future.get(decisionTimeout.toNanos(), TimeUnit.NANOSECONDS)
                 } catch (timeout: TimeoutException) {
@@ -124,13 +130,13 @@ class GameService(
         val now = clock.instant()
         if (decision != null) {
             try {
-                apply(game, actor, decision, version)
+                apply(game, actor, decision.move, version)
             } catch (refused: GameRuleException) {
                 status = DecisionStatus.INVALID
                 decision = null
             }
         }
-        val played = decision ?: fallback(state).also { apply(game, actor, it, version) }
+        val played = decision?.move ?: fallback(state).also { apply(game, actor, it, version) }
         decisions.append(DecisionLog(
             gameId = game.id,
             gameVersion = version,
@@ -144,6 +150,7 @@ class GameService(
             decisionNanos = actor.decisionNanos,
             status = status,
             decidedAt = now,
+            meanFallback = decision?.meanFallback == true,
         ))
     }
 

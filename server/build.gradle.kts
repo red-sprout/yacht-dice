@@ -61,3 +61,11 @@ tasks.named<ProcessResources>("processResources") {
         into("imitation")
     }
 }
+
+tasks.register<JavaExec>("evaluateVersus") {
+    group = "verification"
+    description = "Replay paired-seed games for the versus policy; see docs/versus-agent.md."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass = "yachtdice.adapter.out.agent.VersusEvaluation"
+    maxHeapSize = "2g"
+}

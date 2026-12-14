@@ -9,11 +9,11 @@ class JdbcDecisionLogRepository(private val jdbc: JdbcClient) : DecisionLogRepos
     override fun append(log: DecisionLog) {
         jdbc.sql("""
             INSERT INTO decisions (game_id, game_version, seat_index, turn, agent_id, policy_version, dice, rerolls_left,
-                action, decision_nanos, status, fallback, decided_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                action, decision_nanos, status, fallback, decided_at, mean_fallback)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent())
             .args(log.gameId, log.gameVersion, log.seatIndex, log.turn, log.agentId, log.policyVersion, log.dice.digits(),
-                log.rerollsLeft, log.action, log.decisionNanos, log.status.name, log.fallback, log.decidedAt.toDb())
+                log.rerollsLeft, log.action, log.decisionNanos, log.status.name, log.fallback, log.decidedAt.toDb(), log.meanFallback)
             .update()
     }
 
@@ -31,6 +31,7 @@ class JdbcDecisionLogRepository(private val jdbc: JdbcClient) : DecisionLogRepos
             decisionNanos = rs.getLong("decision_nanos"),
             status = DecisionStatus.valueOf(rs.getString("status")),
             decidedAt = rs.instant("decided_at")!!,
+            meanFallback = rs.getBoolean("mean_fallback"),
         )
     }.list()
 }

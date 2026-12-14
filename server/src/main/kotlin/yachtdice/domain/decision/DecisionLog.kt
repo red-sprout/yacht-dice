@@ -35,6 +35,7 @@ data class DecisionLog(
     val decisionNanos: Long,
     val status: DecisionStatus,
     val decidedAt: Instant,
+    val meanFallback: Boolean = false,
 ) {
     val fallback: Boolean get() = status != DecisionStatus.OK
 }
@@ -55,6 +56,7 @@ data class DecisionStats(
     val invalidActions: Int,
     val fallbacks: Int,
     val lastDecidedAt: Instant,
+    val meanFallbacks: Int,
 ) {
     companion object {
         /** Groups the logs by agent and policy version, in the order each group first appears. */
@@ -73,6 +75,7 @@ data class DecisionStats(
                     invalidActions = group.count { it.status == DecisionStatus.INVALID },
                     fallbacks = group.count { it.fallback },
                     lastDecidedAt = group.maxOf { it.decidedAt },
+                    meanFallbacks = group.count { it.meanFallback },
                 )
             }
 

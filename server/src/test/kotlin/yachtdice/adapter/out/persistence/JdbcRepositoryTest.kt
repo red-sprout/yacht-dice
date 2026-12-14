@@ -103,6 +103,8 @@ class JdbcRepositoryTest {
         val log = DecisionLog("g-3", 4, 1, 2, "mean-dp", "mean-dp-kotlin-1", listOf(6, 6, 1, 2, 3), 1, "REROLL 345",
             1_234_567, DecisionStatus.TIMEOUT, now)
         decisions.append(log)
-        assertEquals(listOf(log), decisions.list())
+        val internal = log.copy(gameVersion = 5, agentId = "versus-dp", status = DecisionStatus.OK, meanFallback = true)
+        decisions.append(internal)
+        assertEquals(listOf(log, internal), decisions.list())
     }
 }
