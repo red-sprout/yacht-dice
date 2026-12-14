@@ -17,6 +17,8 @@ npm --prefix web-mockup run build
 npm --prefix web-mockup run dev -- --port 4173
 ```
 
+CI runs the first three commands on every push.
+
 ## Play in the terminal
 
 From the repository root, install the base environment and start a solo game.
