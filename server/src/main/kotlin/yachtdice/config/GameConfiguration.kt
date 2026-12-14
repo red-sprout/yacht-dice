@@ -4,7 +4,9 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import tools.jackson.databind.json.JsonMapper
+import yachtdice.adapter.out.agent.CombinedAgentPolicy
 import yachtdice.adapter.out.agent.MeanDpAgentPolicy
+import yachtdice.adapter.out.agent.TargetDpAgentPolicy
 import yachtdice.adapter.out.dice.PythonDiceTapeSource
 import yachtdice.adapter.out.persistence.InMemoryGameRepository
 import yachtdice.adapter.out.persistence.JsonLinesMatchRecordRepository
@@ -21,8 +23,16 @@ class GameConfiguration {
     @Bean
     fun clock(): Clock = Clock.systemUTC()
 
+    /**
+     * The average DP is ready before the server takes requests. The 250-point and 280-point DP
+     * tables are built in the background and their agents are listed once they are ready.
+     * Set yacht.target-dp.enabled=false to leave them out, for example on a machine with little memory.
+     */
     @Bean
-    fun agentPolicy(): AgentPolicyPort = MeanDpAgentPolicy.build()
+    fun agentPolicy(@Value("\${yacht.target-dp.enabled:true}") targetDp: Boolean): AgentPolicyPort {
+        val mean = MeanDpAgentPolicy.build()
+        return if (targetDp) CombinedAgentPolicy(listOf(mean, TargetDpAgentPolicy.background())) else mean
+    }
 
     @Bean
     fun seedSource(): SeedSource {

@@ -35,7 +35,7 @@ kotlin {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    maxHeapSize = "1g"
+    maxHeapSize = "2g"
     testLogging {
         events("failed")
     }
@@ -44,4 +44,9 @@ tasks.withType<Test> {
 // Only the runnable jar is needed.
 tasks.named<Jar>("jar") {
     enabled = false
+}
+
+// bootRun stops the JIT at C1 by default to start faster, which doubles the target DP build time.
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    optimizedLaunch = false
 }

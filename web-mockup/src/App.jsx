@@ -91,11 +91,11 @@ function Setup({ agents, close, begin, error }) {
             value={seat.agentId ?? ''} onChange={event => changeSeat(i, { agentId: event.target.value })}>
             {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
           </select></label> : <span />}
-          {seat.type === 'ai' && <p className="agent-note" id={`agent-note-${i}`}>{agentOf(seat.agentId)?.objective}</p>}
+          {seat.type === 'ai' && <p className="agent-note" id={`agent-note-${i}`}>{agentOf(seat.agentId)?.objective}<small>{agentOf(seat.agentId)?.policyVersion}</small></p>}
         </div>)}
       </div>
       <p className="setup-note">{agents.length
-        ? `AI 자리는 서버의 ${agents.map(agent => agent.name).join(', ')}가 둡니다. policy 버전 ${agents[0].policyVersion}. 250점 DP, 280점 DP, DP 모방 모델은 아직 연결하지 않았습니다.`
+        ? `AI 자리는 서버의 ${agents.map(agent => agent.name).join(', ')}가 둡니다. ${agents.some(agent => agent.id === '250-dp') ? '' : '250점 DP와 280점 DP는 서버가 표를 다 만들면 목록에 나오며, 창을 다시 열면 목록을 새로 받습니다. '}DP 모방 모델은 아직 연결하지 않았습니다.`
         : '연결된 AI가 없어 사람 자리만 만들 수 있습니다.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-foot"><span>{gameMode(count, aiCount)} · 사람 {count - aiCount}명, AI {aiCount}명</span>
@@ -306,7 +306,7 @@ function GamePage({ game, held, setHeld, selection, setSelection, act, busy, mes
       </div>
       <Scorecard {...{ game, selection, setSelection }} playable={!!seat && !isAgent(seat) && !busy} />
     </div>
-    {agentSeats.length > 0 && <p className="game-foot">AI 자리: {agentSeats[0].agentName}, policy 버전 {agentSeats[0].policyVersion}. 주사위, 점수, 차례는 서버가 정합니다. 모든 자리는 같은 시드의 주사위 표를 씁니다.</p>}
+    {agentSeats.length > 0 && <p className="game-foot">AI 자리 policy 버전: {[...new Map(agentSeats.map(seat => [seat.agentId, `${seat.agentName} ${seat.policyVersion}`])).values()].join(', ')}. 주사위, 점수, 차례는 서버가 정합니다. 모든 자리는 같은 시드의 주사위 표를 씁니다.</p>}
   </>
 }
 
@@ -744,8 +744,14 @@ function App() {
   const gameRef = useRef(null)
   gameRef.current = game
 
-  useEffect(() => {
+  // The 250-point and 280-point DP join the list once the server has built their tables,
+  // so the list is fetched again each time the new-game dialog opens.
+  const loadAgents = useCallback(() => {
     api.agents().then(list => { setAgents(list); setOffline(false) }).catch(() => setOffline(true))
+  }, [])
+  useEffect(() => { if (dialog === 'setup') loadAgents() }, [dialog, loadAgents])
+  useEffect(() => {
+    loadAgents()
     // After a reload, continue the game this tab was showing. The server keeps it while it runs.
     const id = sessionStorage.getItem(gameKey)
     if (id) api.game(id).then(setGame).catch(() => sessionStorage.removeItem(gameKey))

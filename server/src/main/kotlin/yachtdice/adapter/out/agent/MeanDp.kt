@@ -12,31 +12,15 @@ import java.util.stream.IntStream
  * floats in sum() with Neumaier compensation, and [firstRollValue] does the same.
  */
 class MeanDp private constructor() {
-    private val histograms: List<IntArray>
-    private val index = IntArray(KEY_SPACE) { -1 }
-    private val firstRoll: Int
-    private val weights: IntArray
-    private val extensions: Array<IntArray>
-    private val rerollHolds: Array<IntArray>
-    private val scores: Array<IntArray> // [category][roll]
+    private val histograms = DiceTables.histograms
+    private val firstRoll = DiceTables.firstRoll
+    private val weights = DiceTables.weights
+    private val extensions = DiceTables.extensions
+    private val rerollHolds = DiceTables.rerollHolds
+    private val scores = DiceTables.scores // [category][roll]
     private val turnValues = DoubleArray(MASKS * UPPERS) { Double.NaN }
 
     init {
-        val all = mutableListOf<IntArray>()
-        for (size in 0..Rules.DICE_COUNT) all += combinations(size)
-        histograms = all
-        histograms.forEachIndexed { i, counts -> index[key(counts)] = i }
-        firstRoll = histograms.size - combinations(Rules.DICE_COUNT).size
-        val rolls = histograms.subList(firstRoll, histograms.size)
-        weights = IntArray(rolls.size) { r ->
-            FACTORIAL[Rules.DICE_COUNT] / rolls[r].fold(1) { product, count -> product * FACTORIAL[count] }
-        }
-        extensions = Array(firstRoll) { h ->
-            IntArray(Rules.FACES) { face -> index[key(histograms[h].copyOf().also { it[face]++ })] }
-        }
-        rerollHolds = Array(rolls.size) { r -> legalHolds(rolls[r]).let { it.copyOf(it.size - 1) } }
-        scores = Array(Category.all.size) { c -> IntArray(rolls.size) { r -> Rules.categoryScores(rolls[r])[c] } }
-
         for (upper in 0..Rules.UPPER_BONUS_THRESHOLD) turnValues[upper] = 0.0
         // A mask only reads masks with one slot fewer, so each slot count can run in parallel.
         for (open in 1..Category.all.size) {
@@ -98,7 +82,7 @@ class MeanDp private constructor() {
         data class Reroll(val positions: List<Int>, override val value: Double) : Choice
     }
 
-    private fun rollIndex(dice: List<Int>): Int = index[key(Rules.counts(dice))] - firstRoll
+    private fun rollIndex(dice: List<Int>): Int = DiceTables.rollIndex(dice)
 
     private fun decisionOutcomes(mask: Int, upper: Int): List<DoubleArray> {
         val record = bestRecordValues(mask, upper, categoriesOf(mask))
@@ -164,81 +148,19 @@ class MeanDp private constructor() {
         return sum / ALL_ROLLS
     }
 
-    private fun legalHolds(counts: IntArray): IntArray {
-        // itertools.product order: the last face changes fastest.
-        val holds = mutableListOf<Int>()
-        val hold = IntArray(Rules.FACES)
-        fun visit(face: Int) {
-            if (face == Rules.FACES) {
-                holds += index[key(hold)]
-                return
-            }
-            for (count in 0..counts[face]) {
-                hold[face] = count
-                visit(face + 1)
-            }
-        }
-        visit(0)
-        return holds.toIntArray()
-    }
-
     companion object {
-        const val ALL_OPEN = (1 shl 12) - 1
-        private const val MASKS = 1 shl 12
-        private const val UPPERS = Rules.UPPER_BONUS_THRESHOLD + 1
-        private const val UPPER_MASK = (1 shl Category.UPPER_COUNT) - 1
-        private const val KEY_SPACE = 46656 // 6^6
-        private const val ALL_ROLLS = 7776.0 // 6^5
-        private val FACTORIAL = intArrayOf(1, 1, 2, 6, 24, 120)
+        const val ALL_OPEN = DiceTables.ALL_OPEN
+        private const val MASKS = DiceTables.MASKS
+        private const val UPPERS = DiceTables.UPPERS
+        private const val UPPER_MASK = DiceTables.UPPER_MASK
+        private const val ALL_ROLLS = DiceTables.ALL_ROLLS
 
         fun build(): MeanDp = MeanDp()
 
-        private fun key(counts: IntArray): Int = counts.foldRight(0) { count, acc -> acc * 6 + count }
+        private fun categoriesOf(mask: Int): List<Category> = DiceTables.categoriesOf(mask)
 
-        private fun categoriesOf(mask: Int): List<Category> = Category.all.filter { mask and it.bit != 0 }
+        private fun upperTotals(openUpperMask: Int): IntArray = DiceTables.upperTotals(openUpperMask)
 
-        /** itertools.combinations_with_replacement(range(6), size) as face counts. */
-        private fun combinations(size: Int): List<IntArray> {
-            val result = mutableListOf<IntArray>()
-            val faces = IntArray(size)
-            fun visit(position: Int, start: Int) {
-                if (position == size) {
-                    result += IntArray(Rules.FACES).also { counts -> faces.forEach { counts[it]++ } }
-                    return
-                }
-                for (face in start until Rules.FACES) {
-                    faces[position] = face
-                    visit(position + 1, face)
-                }
-            }
-            visit(0, 0)
-            return result
-        }
-
-        /** Upper totals reachable with the filled upper slots, capped at 63, as _upper_totals. */
-        private fun upperTotals(openUpperMask: Int): IntArray {
-            var totals = sortedSetOf(0)
-            for (category in Category.all) {
-                if (category.isUpper && openUpperMask and category.bit == 0) {
-                    totals = totals.flatMapTo(sortedSetOf()) { total ->
-                        (0..Rules.DICE_COUNT).map { total + it * (category.ordinal + 1) }
-                    }
-                }
-            }
-            return totals.map { minOf(it, Rules.UPPER_BONUS_THRESHOLD) }.toSortedSet().toIntArray()
-        }
-
-        /** reroll_positions in agents.py: keep the first positions of each held face. */
-        fun rerollPositions(dice: List<Int>, held: IntArray): List<Int> {
-            val keep = held.copyOf()
-            return dice.mapIndexedNotNull { i, face ->
-                if (keep[face - 1] > 0) {
-                    keep[face - 1]--
-                    null
-                } else {
-                    i + 1
-                }
-            }
-        }
+        fun rerollPositions(dice: List<Int>, held: IntArray): List<Int> = DiceTables.rerollPositions(dice, held)
     }
 }

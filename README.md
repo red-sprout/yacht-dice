@@ -10,9 +10,10 @@ The [web game and AI monitoring document](docs/web-mockup.md) covers the React s
 The web game has two parts. The Kotlin Spring Boot server in `server/` owns the
 rules: turns, dice, legal moves, scores, the upper bonus, rankings and the match
 history. The React app in `web-mockup/` shows the state the server returns and
-sends the player's choices back. AI seats are played by the average DP, ported
-from `FullGameDP` in `src/yacht_dice/recording_dp.py`. It is the only AI that
-is connected so far.
+sends the player's choices back. An AI seat plays one of three connected
+policies: the average DP, ported from `FullGameDP` in
+`src/yacht_dice/recording_dp.py`, and the 250-point and 280-point DP, ported
+from `docs/analysis/yacht-dp/oracle.cpp`.
 
 You need Java 21 for the server and Node.js 18 or later for the web app. Vite 6
 accepts Node 18, 20 and 22 or later. CI uses Java 21 (Temurin) and Node 24. Run
@@ -34,12 +35,21 @@ The first Gradle run downloads Gradle and the server's libraries.
 
 ### Run
 
-Start the game server. It builds the DP tables in about a second, then listens
-on <http://127.0.0.1:8080>. Finished matches are appended to
-`server/data/matches.jsonl`. Stop it with Ctrl+C.
+Start the game server. It builds the average DP tables in about a second, then
+listens on <http://127.0.0.1:8080>. The 250-point and 280-point DP tables take
+220 MB more and about 25 seconds on the MacBook or a minute on the Dell to
+build; the server builds them in the background and lists those two AIs once
+they are ready. Finished matches are appended to `server/data/matches.jsonl`. Stop it
+with Ctrl+C.
 
 ```sh
 server/gradlew -p server bootRun
+```
+
+On a machine with little memory, leave the 250-point and 280-point DP out.
+
+```sh
+server/gradlew -p server bootRun --args="--yacht.target-dp.enabled=false"
 ```
 
 In a second terminal, install the web packages once and start the web app.
@@ -76,9 +86,11 @@ server/gradlew -p server test
 npm --prefix web-mockup run build
 ```
 
-The server tests compare the Kotlin DP with reference values exported from the
-Python DP, replay the 8,192 published evaluation seeds, check the rules on the
-domain model, and play a full human and average DP game through the HTTP API.
+The server tests compare the average DP with reference values exported from the
+Python DP and the 250-point and 280-point DP with values exported from the C++
+oracle, replay the 8,192 published evaluation seeds for all three, check the
+rules on the domain model, and play full games through the HTTP API. They need
+about 2 GB of memory and take about a minute.
 
 To serve the built web app instead of the dev server, run the preview server.
 It forwards `/api` the same way and also starts at port 4173.
@@ -112,6 +124,14 @@ Python DP. Regenerate it after changing the Python rules or DP.
 
 ```sh
 uv run --no-sync python server/scripts/export_mean_dp_fixture.py
+```
+
+The fixture in `server/src/test/resources/target-dp/` comes from the C++
+oracle. Compile the oracle as in
+[dp-objective-comparison.md](docs/dp-objective-comparison.md), then export it.
+
+```sh
+uv run --no-sync python server/scripts/export_target_dp_fixture.py
 ```
 
 See [web-mockup.md](docs/web-mockup.md) for the screens, the server design, the

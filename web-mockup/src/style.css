@@ -168,6 +168,7 @@ legend { padding: 0; font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 .setup-seat label { min-width: 0; display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 .setup-seat .seat-icon { margin-bottom: 2px; }
 .agent-note { grid-column: 3; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.agent-note small { display: block; font-size: 11px; overflow-wrap: anywhere; }
 input, select { min-width: 0; width: 100%; padding: 6px 8px; min-height: 38px; color: #1f252b; background: #fff; border: 1px solid #c3c9cf; border-radius: 7px; font-size: 14px; }
 select:disabled { color: var(--muted); background: var(--soft); }
 .setup-note { margin: 4px 20px 12px; font-size: 12px; color: var(--muted); line-height: 1.5; }

@@ -9,6 +9,9 @@ import org.springframework.test.context.DynamicPropertySource
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.agent.MeanDpAgentPolicy
+import yachtdice.adapter.out.agent.TargetDp
+import yachtdice.adapter.out.agent.TargetDpAgentPolicy
+import yachtdice.adapter.out.agent.items
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -50,13 +53,40 @@ class GameApiTest {
     }
 
     @Test
-    fun `only the average DP is offered`() {
+    fun `the target DP agents are offered once their tables are built`() {
+        TargetDp.shared().join()
         val (status, agents) = call("GET", "/api/agents")
         assertEquals(200, status)
-        assertEquals(listOf("mean-dp"), (0 until agents.size()).map { agents[it]["id"].asString() })
-        val (refused, error) = call("POST", "/api/games", mapOf("seats" to listOf(mapOf("name" to "AI", "agentId" to "280-dp"))))
+        assertEquals(listOf("mean-dp", "250-dp", "280-dp"), agents.items().map { it["id"].asString() })
+        assertEquals(TargetDpAgentPolicy.POLICY_VERSION_280, agents[2]["policyVersion"].asString())
+        val (refused, error) = call("POST", "/api/games", mapOf("seats" to listOf(mapOf("name" to "AI", "agentId" to "best-dp"))))
         assertEquals(400, refused)
         assertEquals("INVALID_SETUP", error["code"].asString())
+    }
+
+    @Test
+    fun `the 250-point and 280-point DP play the published games`() {
+        TargetDp.shared().join()
+        val (status, started) = call("POST", "/api/games", mapOf(
+            "seed" to 2_000_001,
+            "seats" to listOf(mapOf("name" to "250", "agentId" to "250-dp"), mapOf("name" to "280", "agentId" to "280-dp")),
+        ))
+        assertEquals(201, status)
+        var game = started
+        while (!game["finished"].asBoolean()) {
+            val (stepped, next) = call("POST", "/api/games/${game["id"].asString()}/agent-step", mapOf("version" to game["version"].asLong()))
+            assertEquals(200, stepped)
+            game = next
+        }
+        // docs/analysis/yacht-dp/scores.csv.gz, seed 2000001: 250-dp 197, 280-dp 148.
+        assertEquals(listOf(197, 148), (0..1).map { game["seats"][it]["total"].asInt() })
+        val match = call("GET", "/api/matches").second[0]
+        assertEquals(game["id"].asString(), match["gameId"].asString())
+        assertEquals(
+            listOf(TargetDpAgentPolicy.POLICY_VERSION_250, TargetDpAgentPolicy.POLICY_VERSION_280),
+            (0..1).map { match["seats"][it]["policyVersion"].asString() },
+        )
+        assertEquals(listOf("WIN", "LOSS"), (0..1).map { match["seats"][it]["outcome"].asString() })
     }
 
     @Test

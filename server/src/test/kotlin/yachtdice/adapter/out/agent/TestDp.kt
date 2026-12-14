@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.dice.PythonDiceTapeSource
 import yachtdice.application.port.out.AgentDecision
+import yachtdice.application.port.out.AgentPolicyPort
 import yachtdice.application.port.out.DecisionState
 import yachtdice.domain.game.Actor
 import yachtdice.domain.game.Controller
@@ -16,6 +17,10 @@ import java.util.zip.GZIPInputStream
 object TestDp {
     val dp: MeanDp by lazy { MeanDp.build() }
     val policy: MeanDpAgentPolicy by lazy { MeanDpAgentPolicy(dp) }
+    val target: TargetDp by lazy {
+        val started = System.nanoTime()
+        TargetDp.shared().join().also { println("Target DP ready after ${(System.nanoTime() - started) / 1_000_000} ms") }
+    }
 
     val fixture: JsonNode by lazy {
         val stream = TestDp::class.java.getResourceAsStream("/mean-dp/fullgamedp-fixture.json.gz")!!
@@ -23,13 +28,16 @@ object TestDp {
     }
 
     /** Plays a solo average DP game on the seed's tape and returns the final total. */
-    fun playSolo(seed: Long): Int {
-        val seat = Seat(0, "AI", Controller.Agent(MeanDpAgentPolicy.AGENT_ID, MeanDpAgentPolicy.POLICY_VERSION))
+    fun playSolo(seed: Long): Int = playSolo(seed, policy, MeanDpAgentPolicy.AGENT_ID, MeanDpAgentPolicy.POLICY_VERSION)
+
+    /** Plays a solo game of one agent on the seed's tape and returns the final total. */
+    fun playSolo(seed: Long, agents: AgentPolicyPort, agentId: String, policyVersion: String): Int {
+        val seat = Seat(0, "AI", Controller.Agent(agentId, policyVersion))
         val game = Game.start("test-$seed", seed, listOf(seat), PythonDiceTapeSource().tape(seed), Instant.EPOCH)
-        val actor = Actor.Agent(MeanDpAgentPolicy.AGENT_ID, 0)
+        val actor = Actor.Agent(agentId, 0)
         while (!game.isFinished) {
             val state = DecisionState(game.dice, game.rerollsLeft, game.scorecard(0))
-            when (val decision = policy.decide(MeanDpAgentPolicy.AGENT_ID, state)) {
+            when (val decision = agents.decide(agentId, state)) {
                 is AgentDecision.Record -> game.record(actor, decision.category, game.version, Instant.EPOCH)
                 is AgentDecision.Reroll -> game.reroll(actor, decision.positions, game.version, Instant.EPOCH)
             }
