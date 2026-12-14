@@ -90,7 +90,7 @@ uv run --no-sync python -m yacht_dice.generate_dataset \
   --seed 2301 --output artifacts/dp-dataset-128-repro
 ```
 
-출력 경로는 새 디렉터리를 지정합니다. 기존 파일이 있을 경우 오류를 반환합니다. 이 표본으로 정답 생성기를 검증하고 첫 모방 학습을 시작합니다. 이후 학습은 Train의 `q`를 맞추고 Validation의 상태별 선택 손실로 가중치를 고릅니다. Test는 모델 선택을 마친 뒤 평가합니다.
+출력 경로는 새 디렉터리를 지정합니다. 기존 파일이 있을 경우 오류를 반환합니다. 이 표본으로 정답 생성기를 검증하고 첫 모방 학습을 시작합니다. 이후 학습은 Train의 `q`를 맞추고 Validation의 상태별 선택 손실로 가중치를 고릅니다. Test는 모델 선택을 마친 뒤 평가합니다. [첫 모방 모델의 학습과 12턴 평가](imitation-128.md)
 
 ## 실험 1과 실험 2
 
