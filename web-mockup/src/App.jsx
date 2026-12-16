@@ -469,7 +469,7 @@ function LlmBaseline() {
     <SourceLine>출처: docs/analysis/llm-baseline/summary.json · 판 단위는 시드 {games.firstSeed}–{games.lastSeed}의 {games.seeds}판, 상태 단위는 평균 DP가 시드 {states.firstSeed}–{states.lastSeed}에서 만난 상태 {number(states.decisions)}개</SourceLine>
     <section className="card monitor-card" aria-labelledby="baseline-games-title">
       <div className="card-head"><div><h2 id="baseline-games-title">혼자 둔 판</h2><p>같은 주사위 표로 끝까지 둔 결과. 규칙 위반, 오류, 시간 초과에서는 규칙 기반 AI가 대신 둡니다.</p></div></div>
-      <div className="table-wrap"><table className="ops-table decision-table">
+      <div className="table-wrap"><table className="data-table decision-table">
         <thead><tr><th scope="col">AI · policy 버전</th><th scope="col">평균 총점</th><th scope="col">DP와 같은 수</th>
           <th scope="col">판당 손실</th><th scope="col">규칙 위반</th><th scope="col">결정 시간 p50 / p95</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.policyVersion}>
@@ -485,7 +485,7 @@ function LlmBaseline() {
     </section>
     <section className="card monitor-card" aria-labelledby="baseline-states-title">
       <div className="card-head"><div><h2 id="baseline-states-title">평균 DP가 만난 상태</h2><p>각 상태에서 답만 받고, 게임은 평균 DP가 이어 갑니다. 학습 데이터와 같은 분포입니다.</p></div></div>
-      <div className="table-wrap"><table className="ops-table decision-table">
+      <div className="table-wrap"><table className="data-table decision-table">
         <thead><tr><th scope="col">AI</th><th scope="col">DP와 같은 수</th><th scope="col">결정당 손실</th><th scope="col">규칙 위반</th><th scope="col">오류 · 시간 초과</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.policyVersion}>
           <th scope="row">{baselineName(row.policyVersion)}</th>
