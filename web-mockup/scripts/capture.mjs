@@ -128,7 +128,6 @@ try {
   await scene('web-mockup-result.png', desktop, seed, `await setupGame(2, 1); await startGame(); await playHuman();`)
   await scene('web-mockup-monitor.png', desktop, seed, `await menu('모니터링')`)
   await scene('web-mockup-monitor-full.png', desktop, seed, `await menu('모니터링')`, { fullPage: true })
-  await scene('web-mockup-replay.png', desktop, seed, `await menu('모니터링'); await tab('AI 선택 보기')`)
   await scene('web-mockup-records.png', desktop, seed, `
     await setupGame(1, 0); await startGame(); await playHuman();
     await setupGame(3, 1); await startGame(); await playHuman();
@@ -142,7 +141,6 @@ try {
     document.querySelector('.scorecard').scrollIntoView({ block: 'start' });`)
   await scene('web-mockup-mobile-result.png', phone, seed, `await setupGame(4, 2); await startGame(); await playHuman(); window.scrollTo(0, 0)`)
   await scene('web-mockup-mobile-monitor.png', phone, seed, `await menu('모니터링')`)
-  await scene('web-mockup-mobile-replay.png', phone, seed, `await menu('모니터링'); await tab('AI 선택 보기')`)
 } finally {
   socket.close()
   browser.kill()

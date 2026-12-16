@@ -42,8 +42,6 @@ data class AgentDescriptor(
     val objective: String,
     val policyVersion: String,
     val evaluationId: String?,
-    val minSeats: Int = 1,
-    val defaultSeatCounts: Set<Int> = emptySet(),
     /** A longer time limit than the server default, for a slow agent such as a local LLM. */
     val decisionTimeoutMs: Long? = null,
 )
@@ -67,12 +65,9 @@ sealed interface AgentDecision {
     data class Reroll(val positions: List<Int>) : AgentDecision
 }
 
-data class PolicyDecision(val move: AgentDecision, val meanFallback: Boolean = false)
-
 /** The policies that can take an agent seat. Only connected policies are listed. */
 interface AgentPolicyPort {
     fun agents(): List<AgentDescriptor>
     fun find(agentId: String): AgentDescriptor? = agents().firstOrNull { it.id == agentId }
     fun decide(agentId: String, state: DecisionState): AgentDecision
-    fun decideWithDetails(agentId: String, state: DecisionState): PolicyDecision = PolicyDecision(decide(agentId, state))
 }

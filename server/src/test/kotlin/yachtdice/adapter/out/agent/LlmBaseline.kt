@@ -3,6 +3,7 @@ package yachtdice.adapter.out.agent
 import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.dice.PythonDiceTapeSource
 import yachtdice.application.port.out.AgentDecision
+import yachtdice.application.port.out.AgentPolicyPort
 import yachtdice.application.port.out.DecisionState
 import yachtdice.domain.game.Actor
 import yachtdice.domain.game.Controller
@@ -27,7 +28,11 @@ import kotlin.math.ceil
  * states: the average DP plays the seeds, and the LLM answers each state the DP reached. Its
  *        answers are scored but not played, so every state is one the optimal player meets.
  *
- * Arguments: games|states|summary firstSeed count csv [model] [timeoutMs] [maxStates]
+ * The model "rule-based" or "mean-dp" plays the server's own policy instead, for comparison.
+ *
+ * Arguments: games|states firstSeed count csv [model] [timeoutMs] [maxStates]
+ *            summary csv
+ *            json out.json csv...   (the table the monitoring page shows)
  */
 object LlmBaseline {
     private const val HEADER = "mode,seed,turn,rerolls_left,dice,open_mask,upper,action,status,decision_ms,dp_action,regret,total"
@@ -36,25 +41,30 @@ object LlmBaseline {
     @JvmStatic
     fun main(args: Array<String>) {
         val mode = args[0]
+        if (mode == "summary") return println(summary(File(args[1])))
+        if (mode == "json") return File(args[1]).writeText(json(args.drop(2).map(::File)))
         val csv = File(args[3])
-        if (mode == "summary") return println(summary(csv))
         val (first, count) = args.slice(1..2).map(String::toLong)
         val model = args.getOrNull(4) ?: "qwen3:8b"
         val timeout = Duration.ofMillis(args.getOrNull(5)?.toLong() ?: 30_000)
         val maxStates = args.getOrNull(6)?.toInt() ?: Int.MAX_VALUE
-        val llm = OllamaAgentPolicy(model, OllamaAgentPolicy.HttpTransport("http://127.0.0.1:11434", timeout),
-            JsonMapper.builder().build(), timeout)
-        val version = llm.agents().singleOrNull()?.policyVersion ?: error("Ollama is not running with $model")
+        val (policy, agentId) = when (model) {
+            RuleBasedAgentPolicy.AGENT_ID -> Pair<AgentPolicyPort, String>(RuleBasedAgentPolicy(), model)
+            MeanDpAgentPolicy.AGENT_ID -> MeanDpAgentPolicy(dp) to model
+            else -> OllamaAgentPolicy(model, OllamaAgentPolicy.HttpTransport("http://127.0.0.1:11434", timeout),
+                JsonMapper.builder().build(), timeout) to OllamaAgentPolicy.AGENT_ID
+        }
+        val version = policy.agents().singleOrNull()?.policyVersion ?: error("Ollama is not running with $model")
         println("Measuring $version")
 
         csv.parentFile?.mkdirs()
-        if (!csv.exists() || csv.length() == 0L) csv.writeText("$HEADER\n")
-        val done = csv.readLines().drop(1).map { it.split(',') }.filter { it[0] == mode }.map { it[1].toLong() }.toSet()
-        var states = csv.readLines().drop(1).count { it.startsWith("states,") }
+        if (!csv.exists() || csv.length() == 0L) csv.writeText("# $version\n$HEADER\n")
+        val done = rows(csv).filter { it[0] == mode }.map { it[1].toLong() }.toSet()
+        var states = rows(csv).count { it[0] == "states" }
         val ask = Executors.newSingleThreadExecutor { Thread(it, "llm").apply { isDaemon = true } }
 
         fun decide(state: DecisionState): Pair<AgentDecision?, String> {
-            val future = ask.submit<AgentDecision> { llm.decide(OllamaAgentPolicy.AGENT_ID, state) }
+            val future = ask.submit<AgentDecision> { policy.decide(agentId, state) }
             return try {
                 future.get(timeout.toMillis(), TimeUnit.MILLISECONDS) to "OK"
             } catch (_: TimeoutException) {
@@ -68,9 +78,9 @@ object LlmBaseline {
         for (seed in first until first + count) {
             if (seed in done) continue
             if (mode == "states" && states >= maxStates) break
-            val seat = Seat(0, "LLM", Controller.Agent(OllamaAgentPolicy.AGENT_ID, version))
+            val seat = Seat(0, "AI", Controller.Agent(agentId, version))
             val game = Game.start("baseline-$seed", seed, listOf(seat), PythonDiceTapeSource().tape(seed), Instant.EPOCH)
-            val actor = Actor.Agent(OllamaAgentPolicy.AGENT_ID, 0)
+            val actor = Actor.Agent(agentId, 0)
             val rows = mutableListOf<String>()
             while (!game.isFinished) {
                 val card = game.scorecard(0)
@@ -123,10 +133,46 @@ object LlmBaseline {
 
     private fun MeanDp.Choice.text() = move().text()
 
+    /** Decision rows, skipping the policy version line and the header. */
+    private fun rows(csv: File): List<List<String>> =
+        csv.readLines().filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("mode,") }.map { it.split(',') }
+
+    private fun version(csv: File): String = csv.useLines { it.first() }.removePrefix("# ")
+
+    /** One entry per CSV with the figures the monitoring page shows, as JSON. */
+    fun json(files: List<File>): String {
+        val mapper = JsonMapper.builder().build()
+        val out = mapper.createObjectNode()
+        val list = out.putArray("policies")
+        for (file in files) {
+            val entry = list.addObject().put("policyVersion", version(file))
+            for ((mode, group) in rows(file).groupBy { it[0] }) {
+                val scored = group.filter { it[11].isNotEmpty() }.map { it[11].toDouble() }
+                val ms = group.filter { it[8] != "TIMEOUT" }.map { it[9].toDouble() }.sorted()
+                val node = entry.putObject(mode)
+                    .put("firstSeed", group.minOf { it[1].toLong() }).put("lastSeed", group.maxOf { it[1].toLong() })
+                    .put("seeds", group.map { it[1] }.distinct().size).put("decisions", group.size)
+                    .put("invalid", group.count { it[8] == "INVALID" }).put("errors", group.count { it[8] == "ERROR" })
+                    .put("timeouts", group.count { it[8] == "TIMEOUT" })
+                    .put("sameAsDp", scored.count { it < 1e-9 }).put("legal", scored.size)
+                    .put("meanRegret", scored.average())
+                    .put("p50Ms", ms[maxOf(0, ceil(0.5 * ms.size).toInt() - 1)])
+                    .put("p95Ms", ms[maxOf(0, ceil(0.95 * ms.size).toInt() - 1)])
+                val totals = group.filter { it[12].isNotEmpty() }.map { it[12].toInt() }
+                if (mode == "games") {
+                    val mean = totals.average()
+                    val sd = kotlin.math.sqrt(totals.sumOf { (it - mean) * (it - mean) } / maxOf(1, totals.size - 1))
+                    node.put("meanTotal", mean).put("ci95", 1.96 * sd / kotlin.math.sqrt(totals.size.toDouble()))
+                        .put("regretPerGame", scored.sum() / totals.size)
+                }
+            }
+        }
+        return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(out) + "\n"
+    }
+
     /** Totals, rule breaks, agreement with the DP, regret and decision times, per mode. */
     fun summary(csv: File): String = buildString {
-        val rows = csv.readLines().drop(1).map { it.split(',') }
-        for ((mode, group) in rows.groupBy { it[0] }) {
+        for ((mode, group) in rows(csv).groupBy { it[0] }) {
             val n = group.size
             val statuses = group.groupingBy { it[8] }.eachCount()
             val scored = group.filter { it[11].isNotEmpty() }

@@ -5,7 +5,7 @@ C++ oracle in docs/analysis/yacht-dp. This replays the oracle's games and, at ev
 asks FullGameDP for its move. Where the two moves differ, it reports the FullGameDP value of
 both moves. A gap near zero means the two policies only broke an exact tie differently.
 
-Build the oracle first, as in docs/dp-objective-comparison.md, then run from the repository root:
+Build the oracle first, as in docs/analysis/yacht-dp/evaluate_dp.py, then run from the repository root:
     uv run --no-sync python server/scripts/compare_with_evaluation_oracle.py 8192
 """
 
@@ -16,8 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path("docs/analysis/yacht-dp").resolve()))
 
-from evaluate_dp import Oracle, decode  # noqa: E402
-from evaluate_models import FIRST_SEED  # noqa: E402
+from evaluate_dp import FIRST_SEED, Oracle, decode  # noqa: E402
 
 from yacht_dice.agents import reroll_positions  # noqa: E402
 from yacht_dice.evaluate_recording import TapeGame, dice_tape  # noqa: E402

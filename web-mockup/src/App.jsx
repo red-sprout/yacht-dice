@@ -3,23 +3,16 @@ import { createRoot } from 'react-dom/client'
 import {
   BarChart3, Bot, Check, ChevronDown, CircleHelp, Dices, Gamepad2, LockKeyhole, Minus, Play, Plus, RotateCcw, UserRound, X,
 } from 'lucide-react'
-import evaluation from '../../docs/analysis/yacht-dp/summary.json'
-import scoreData from 'virtual:yacht-scores'
+import baseline from '../../docs/analysis/llm-baseline/summary.json'
 import { ApiError, api } from './api'
 import {
   activeSeat, categoryIds, categoryLabels, gameMode, isAgent, lastKept, makeSeats, recordedTurns,
 } from './game'
-import {
-  categoryAlias, chartSeries, objectiveLabels, objectivePolicy, operationRows, policyRows, replayCases,
-} from './policies'
 import './style.css'
 
 const pipPositions = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]
 const number = value => value.toLocaleString('ko-KR')
-// Rates under 1% keep three decimals so 0.464% and 0.122% stay distinguishable.
 const percent = (rate, digits) => `${(rate * 100).toFixed(digits ?? (Math.abs(rate) < 0.01 && rate !== 0 ? 3 : 2))}%`
-const pointDiff = (rate, digits) => `${rate > 0 ? '+' : rate < 0 ? '−' : ''}${Math.abs(rate * 100).toFixed(digits ?? (Math.abs(rate) < 0.01 ? 3 : 2))}%p`
-const signed = (value, digits = 2) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits)}`
 const urlSeed = (() => {
   const raw = new URLSearchParams(window.location.search).get('seed')
   return raw !== null && /^\d+$/.test(raw) ? Number(raw) : null
@@ -105,11 +98,9 @@ function Setup({ agents, close, begin, error }) {
   const [seats, setSeats] = useState(() => makeSeats(2, agents.length ? 1 : 0))
   const [busy, setBusy] = useState(false)
   useEffect(() => { dialog.current.showModal() }, [])
-  const order = ['versus-dp', 'mean-dp', '250-dp', '280-dp', 'dp-imitation', 'rule-based', 'ollama-llm']
-  const choices = agents.filter(agent => count >= (agent.minSeats ?? 1))
-    .sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id))
-  const defaultAgent = choices.find(agent => agent.defaultSeatCounts?.includes(count))
-    ?? choices.find(agent => agent.id === 'mean-dp') ?? choices[0]
+  const order = ['mean-dp', 'rule-based', 'ollama-llm']
+  const choices = [...agents].sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id))
+  const defaultAgent = choices.find(agent => agent.id === 'mean-dp') ?? choices[0]
   const agentOf = id => choices.find(agent => agent.id === id) ?? defaultAgent
 
   function change(nextCount, nextAi) {
@@ -371,240 +362,6 @@ function SourceLine({ children }) {
   return <p className="source-line">{children}</p>
 }
 
-function Metric({ title, value, detail, sub }) {
-  return <article className="card metric"><h3>{title}</h3><strong>{value}</strong>
-    {detail && <small>{detail}</small>}{sub && <small className="metric-sub">{sub}</small>}</article>
-}
-
-const metricValue = (entry, metric) => metric === 'mean' ? entry.mean : entry[metric].rate
-const metricInterval = (entry, metric) => metric === 'mean' ? entry.mean_ci : entry[metric].ci
-const formatMetric = (value, metric) => metric === 'mean' ? `${value.toFixed(2)}점` : percent(value)
-
-function DotPlot({ metric }) {
-  const rows = policyRows.map(row => ({ ...row, entry: evaluation.policies[row.id] }))
-  const highs = rows.map(row => metricInterval(row.entry, metric)[1])
-  const lows = rows.map(row => metricInterval(row.entry, metric)[0])
-  const step = metric === 'mean' ? 10 : metric === '250' ? 0.02 : 0.001
-  const min = metric === 'mean' ? Math.floor(Math.min(...lows) / step) * step : 0
-  const max = Math.ceil(Math.max(...highs) / step) * step
-  const position = value => `${((value - min) / (max - min)) * 100}%`
-  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => min + i * step)
-  const target = objectivePolicy[metric]
-  return <figure className="dot-plot" aria-label={`${objectiveLabels[metric]} 정책별 값과 95% 구간`}>
-    {rows.map(row => {
-      const [low, high] = metricInterval(row.entry, metric)
-      const value = metricValue(row.entry, metric)
-      const focus = row.id === target
-      return <div className={`dot-row ${focus ? 'focus' : ''}`} key={row.id}>
-        <span className="dot-label">{row.name}{focus && <small>목표 DP</small>}</span>
-        <span className="dot-track">
-          <i className="whisker" style={{ left: position(low), width: `calc(${position(high)} - ${position(low)})` }} />
-          <i className={`marker ${focus ? 'square' : ''}`} style={{ left: position(value) }} />
-        </span>
-        <span className="dot-value"><b>{formatMetric(value, metric)}</b>
-          {metric !== 'mean' && <small>{number(row.entry[metric].hits)}건 / {number(row.entry.size)}</small>}</span>
-      </div>
-    })}
-    <div className="dot-row axis" aria-hidden="true"><span /><span className="dot-track">
-      {ticks.map(tick => <i key={tick} style={{ left: position(tick) }}>{metric === 'mean' ? tick : percent(tick, metric === '280' ? 1 : 0)}</i>)}
-    </span><span /></div>
-    <figcaption>점은 관측값, 가로선은 95% 구간입니다. 사각형은 해당 목표를 최적화한 DP입니다.</figcaption>
-  </figure>
-}
-
-function survival(histogram, size, score) {
-  let count = 0
-  for (let i = score; i < histogram.length; i++) count += histogram[i]
-  return count / size
-}
-
-function DistributionChart() {
-  const [range, setRange] = useState('all')
-  const [focus, setFocus] = useState('mean-dp')
-  const width = 640
-  const height = 290
-  const pad = { left: 52, right: 16, top: 14, bottom: 38 }
-  const tail = range === 'tail'
-  const [xMin, xMax] = tail ? [220, 300] : [80, 300]
-  const yLow = 0.0001
-  const yHigh = 0.3
-  const x = score => pad.left + (score - xMin) / (xMax - xMin) * (width - pad.left - pad.right)
-  const y = rate => tail
-    ? pad.top + (Math.log10(yHigh) - Math.log10(rate)) / (Math.log10(yHigh) - Math.log10(yLow)) * (height - pad.top - pad.bottom)
-    : pad.top + (1 - rate) * (height - pad.top - pad.bottom)
-  const yTicks = tail ? [0.0001, 0.001, 0.01, 0.1] : [0, 0.25, 0.5, 0.75, 1]
-  const xTicks = tail ? [220, 240, 260, 280, 300] : [100, 150, 200, 250, 300]
-  const paths = chartSeries.map(series => {
-    const { histogram, size } = scoreData.counts[series.id]
-    let d = ''
-    let drawing = false
-    for (let score = xMin; score <= xMax; score++) {
-      const rate = survival(histogram, size, score)
-      if (tail && rate < yLow) { drawing = false; continue }
-      d += `${drawing ? 'L' : 'M'}${x(score).toFixed(1)},${y(rate).toFixed(1)}`
-      drawing = true
-    }
-    return { ...series, d }
-  })
-  const ordered = [...paths.filter(path => path.id !== focus), paths.find(path => path.id === focus)]
-  return <section className="card monitor-card" aria-labelledby="dist-title">
-    <div className="card-head"><div><h2 id="dist-title">점수 분포</h2>
-      <p>각 점수 이상을 받은 판의 비율. DP 모방은 학습 시드 3개 × {number(scoreData.games)}판</p></div>
-      <div className="segments" role="group" aria-label="점수 구간">
-        <button aria-pressed={!tail} onClick={() => setRange('all')}>전체</button>
-        <button aria-pressed={tail} onClick={() => setRange('tail')}>220점 이상, 로그 눈금</button>
-      </div></div>
-    <div className="chart-scroll">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`정책별 점수 이상 달성 비율, ${tail ? '220점에서 300점, 로그 눈금' : '80점에서 300점'}`}>
-        {yTicks.map(tick => <g key={tick}>
-          <line className="grid" x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} />
-          <text className="tick" x={pad.left - 8} y={y(tick) + 4} textAnchor="end">{percent(tick, tail ? (tick < 0.001 ? 2 : tick < 0.01 ? 1 : 0) : 0)}</text>
-        </g>)}
-        {xTicks.map(tick => <text key={tick} className="tick" x={x(tick)} y={height - pad.bottom + 18} textAnchor="middle">{tick}</text>)}
-        {[250, 280].filter(mark => mark >= xMin).map(mark => <g key={mark}>
-          <line className="target-line" x1={x(mark)} x2={x(mark)} y1={pad.top} y2={height - pad.bottom} />
-          <text className="tick" x={x(mark) + 4} y={pad.top + 10}>{mark}점</text>
-        </g>)}
-        <text className="axis-title" x={(width + pad.left) / 2} y={height - 4} textAnchor="middle">최종 점수</text>
-        {ordered.map(path => <path key={path.id} d={path.d} className={`series ${path.id === focus ? 'focus' : ''}`} strokeDasharray={path.dash || undefined} />)}
-      </svg>
-    </div>
-    <div className="legend" role="group" aria-label="강조할 정책">
-      {chartSeries.map(series => <button key={series.id} aria-pressed={focus === series.id} onClick={() => setFocus(series.id)}>
-        <svg width="30" height="10" aria-hidden="true"><line x1="1" x2="29" y1="5" y2="5" strokeDasharray={series.dash || undefined} /></svg>{series.name}
-      </button>)}
-    </div>
-  </section>
-}
-
-function PolicyTable() {
-  const interval = ci => `${percent(ci[0])}–${percent(ci[1])}`
-  return <section className="card monitor-card" aria-labelledby="policy-table-title">
-    <div className="card-head"><div><h2 id="policy-table-title">정책별 결과</h2>
-      <p>평가 시드 {evaluation.first_seed}–{evaluation.last_seed}. 괄호는 95% 구간</p></div></div>
-    <div className="table-wrap"><table className="data-table">
-      <thead><tr><th scope="col">정책</th><th scope="col">표본</th><th scope="col">평균 총점</th><th scope="col">p50 / p90 / p99</th>
-        <th scope="col">250점 이상</th><th scope="col">280점 이상</th></tr></thead>
-      <tbody>{policyRows.map(row => {
-        const entry = evaluation.policies[row.id]
-        return <tr key={row.id}>
-          <th scope="row">{row.name}<small>{row.makeup}</small></th>
-          <td>{number(entry.size)}판</td>
-          <td><b>{entry.mean.toFixed(2)}</b><small>{entry.mean_ci[0].toFixed(2)}–{entry.mean_ci[1].toFixed(2)}</small></td>
-          <td>{entry.quantiles.p50} / {entry.quantiles.p90} / {entry.quantiles.p99}</td>
-          <td><b>{number(entry['250'].hits)}건, {percent(entry['250'].rate)}</b><small>{interval(entry['250'].ci)}</small></td>
-          <td><b>{number(entry['280'].hits)}건, {percent(entry['280'].rate)}</b><small>{interval(entry['280'].ci)}</small></td>
-        </tr>
-      })}</tbody>
-    </table></div>
-    <SourceLine>규칙 기반 상대는 이번 공통 시드 평가에 없습니다. DP 모방의 구간은 학습 시드 3개를 고정하고 게임 시드 단위로 복원 추출했습니다.</SourceLine>
-  </section>
-}
-
-function PairedTable() {
-  const rows = [['250-dp', '250점 DP'], ['280-dp', '280점 DP']]
-  const ci = (pair, format) => `${format(pair[0])} ~ ${format(pair[1])}`
-  return <section className="card monitor-card" aria-labelledby="paired-title">
-    <div className="card-head"><div><h2 id="paired-title">평균 DP와 같은 판 비교</h2>
-      <p>같은 시드끼리 짝지은 차이. 괄호는 paired bootstrap 95% 구간(10,000회)</p></div></div>
-    <div className="table-wrap"><table className="data-table">
-      <thead><tr><th scope="col">정책</th><th scope="col">평균 총점 차이</th><th scope="col">250점 이상 차이</th><th scope="col">280점 이상 차이</th>
-        <th scope="col">평균 DP보다 높음 / 같음 / 낮음</th></tr></thead>
-      <tbody>{rows.map(([id, name]) => {
-        const diff = evaluation.differences_from_mean_dp[id]
-        const pair = scoreData.paired[id]
-        return <tr key={id}><th scope="row">{name}</th>
-          <td><b>{signed(diff.mean.difference)}점</b><small>{ci(diff.mean.paired_ci, v => signed(v))}</small></td>
-          <td><b>{pointDiff(diff['250'].difference)}</b><small>{ci(diff['250'].paired_ci, v => pointDiff(v))}</small></td>
-          <td><b>{pointDiff(diff['280'].difference)}</b><small>{ci(diff['280'].paired_ci, v => pointDiff(v))}</small></td>
-          <td>{number(pair.higher)} / {number(pair.equal)} / {number(pair.lower)}판</td>
-        </tr>
-      })}</tbody>
-    </table></div>
-  </section>
-}
-
-function Missing() { return <span className="missing">기록 없음</span> }
-
-function OperationsTable() {
-  const regret = (value, objective) => value === null ? <Missing /> : value === 'reference' ? <span className="reference">기준</span>
-    : objective === 'mean' ? `${value.toFixed(3)}점` : `${value.toFixed(2)}%p`
-  const measured = (value, unit) => value === null ? <Missing /> : `${number(value)}${unit}`
-  return <section className="card monitor-card" aria-labelledby="ops-title">
-    <div className="card-head"><div><h2 id="ops-title">Action regret와 응답</h2>
-      <p>Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 차이입니다. 평균 목표는 점, 목표 점수는 %p</p></div></div>
-    <div className="table-wrap"><table className="data-table">
-      <thead><tr><th scope="col">policy</th><th scope="col">Action regret 평균</th><th scope="col">Action regret 250점</th><th scope="col">Action regret 280점</th>
-        <th scope="col">p95 latency</th><th scope="col">Timeout rate</th><th scope="col">Fallback rate</th><th scope="col">Invalid actions</th></tr></thead>
-      <tbody>{operationRows.map(row => <tr key={row.name}>
-        <th scope="row">{row.name}{row.note && <small>{row.note}{row.source ? ` · ${row.source}` : ''}</small>}</th>
-        <td>{regret(row.regret.mean, 'mean')}</td><td>{regret(row.regret[250], '250')}</td><td>{regret(row.regret[280], '280')}</td>
-        <td>{measured(row.latency, ' ms')}</td><td>{measured(row.timeout, '%')}</td><td>{measured(row.fallback, '%')}</td>
-        <td>{measured(row.invalid, '건')}</td>
-      </tr>)}</tbody>
-    </table></div>
-    <SourceLine>기록 없음은 측정하지 않았다는 뜻이고 0건과 다릅니다. 이 표는 공통 시드 평가 결과이고, 실제 경기에서 잰 latency, timeout, fallback, Invalid actions는 경기 기록 탭의 AI 결정 기록에 있습니다.</SourceLine>
-  </section>
-}
-
-function actionText(action) {
-  return action.kind === 'record'
-    ? `${categoryAlias[action.category]}에 ${action.points}점 기록`
-    : action.held.length ? `${action.held.join(' ')} 남기고 다시 굴리기` : '모두 다시 굴리기'
-}
-
-function CaseSummary({ openCase }) {
-  return <section className="card monitor-card" aria-labelledby="cases-title">
-    <div className="card-head"><div><h2 id="cases-title">선택이 갈린 장면</h2>
-      <p>평균 DP가 진행한 첫 {evaluation.example_seed_count}개 시드에서 찾은 실제 상태</p></div></div>
-    <ul className="case-list">{replayCases.map(item => {
-      const example = evaluation.examples[item.id]
-      const [first, second] = example.actions
-      return <li key={item.id}>
-        <div><strong>시드 {example.seed} · {example.turn}턴 · {example.dice.join(' ')}</strong>
-          <span>{first.chosen_by.map(policyName).join(', ')}: {actionText(first)}</span>
-          <span>{second.chosen_by.map(policyName).join(', ')}: {actionText(second)}</span></div>
-        <Action secondary onClick={() => openCase(item.id)}>사례 보기</Action>
-      </li>
-    })}</ul>
-  </section>
-}
-
-function policyName(id) {
-  return policyRows.find(row => row.id === id)?.name ?? id
-}
-
-function Benchmark({ openCase }) {
-  const [metric, setMetric] = useState('mean')
-  const p = evaluation.policies
-  return <>
-    <SourceLine>출처: docs/analysis/yacht-dp/summary.json, scores.csv.gz · 평가 시드 {evaluation.first_seed}–{evaluation.last_seed} · 정책마다 같은 {number(evaluation.games_per_checkpoint)}판의 주사위 난수표</SourceLine>
-    <div className="metrics">
-      <Metric title="평균 DP · 평균 총점" value={`${p['mean-dp'].mean.toFixed(2)}점`} detail={`95% 구간 ${p['mean-dp'].mean_ci.map(v => v.toFixed(2)).join('–')}`} />
-      <Metric title="250점 DP · 250점 이상" value={percent(p['250-dp']['250'].rate)} detail={`${number(p['250-dp'].size)}판 중 ${p['250-dp']['250'].hits}건`}
-        sub={`평균 DP보다 ${pointDiff(evaluation.differences_from_mean_dp['250-dp']['250'].difference)}`} />
-      <Metric title="280점 DP · 280점 이상" value={percent(p['280-dp']['280'].rate)} detail={`${number(p['280-dp'].size)}판 중 ${p['280-dp']['280'].hits}건`}
-        sub={`평균 DP보다 ${pointDiff(evaluation.differences_from_mean_dp['280-dp']['280'].difference)}`} />
-      <Metric title="DP 모방 8만 회 · 평균 총점" value={`${p['imitation-80000'].mean.toFixed(2)}점`}
-        detail={`평균 DP보다 ${(p['mean-dp'].mean - p['imitation-80000'].mean).toFixed(2)}점 낮음`} sub="학습 시드 3개 × 8,192판" />
-    </div>
-    <div className="monitor-grid">
-      <section className="card monitor-card" aria-labelledby="compare-title">
-        <div className="card-head monitor-chart-head"><div><h2 id="compare-title">정책 비교</h2><p>{objectiveLabels[metric]}, 95% 구간</p></div>
-          <div className="segments" role="group" aria-label="비교 지표">{['mean', '250', '280'].map(id =>
-            <button key={id} aria-pressed={metric === id} onClick={() => setMetric(id)}>{objectiveLabels[id]}</button>)}</div>
-        </div>
-        <DotPlot metric={metric} />
-      </section>
-      <CaseSummary openCase={openCase} />
-    </div>
-    <DistributionChart />
-    <PolicyTable />
-    <PairedTable />
-    <OperationsTable />
-  </>
-}
-
 const outcomeLabel = { WIN: '승', DRAW: '무', LOSS: '패' }
 
 function LiveStats({ matches, decisions, agents, error, onNew }) {
@@ -681,103 +438,76 @@ function DecisionStats({ decisions, agentName }) {
       <p>실제 경기에서 AI가 둔 결정 {number(decisions.reduce((sum, row) => sum + row.decisions, 0))}개 · 끝나지 않은 게임 포함</p></div></div>
     {decisions.length ? <div className="table-wrap"><table className="data-table decision-table">
       <thead><tr><th scope="col">AI · policy 버전</th><th scope="col">결정 수</th><th scope="col">p50 latency</th><th scope="col">p95 latency</th>
-        <th scope="col">최대</th><th scope="col">Timeout rate</th><th scope="col">Fallback rate</th><th scope="col">평균 점수형 전환</th><th scope="col">Invalid actions</th></tr></thead>
+        <th scope="col">최대</th><th scope="col">Timeout rate</th><th scope="col">Fallback rate</th><th scope="col">Invalid actions</th></tr></thead>
       <tbody>{decisions.map(row => <tr key={`${row.agentId} ${row.policyVersion}`}>
         <th scope="row">{agentName(row.agentId)}<small>{row.policyVersion}</small></th>
         <td>{number(row.decisions)}</td><td>{ms(row.p50Ms)}</td><td>{ms(row.p95Ms)}</td><td>{ms(row.maxMs)}</td>
         <td>{rate(row.timeouts, row.decisions)}</td><td>{rate(row.fallbacks, row.decisions)}</td>
-        <td>{number(row.meanFallbacks ?? 0)}건</td><td>{number(row.invalidActions)}건</td>
+        <td>{number(row.invalidActions)}건</td>
       </tr>)}</tbody></table></div>
       : <p className="empty">아직 AI 결정이 없습니다. AI 자리가 있는 게임을 진행하면 여기에 쌓입니다.</p>}
     <SourceLine>latency는 서버가 AI에 상태를 넘긴 뒤 답을 받기까지의 시간이고, p50과 p95는 실제 결정 시간 중 하나입니다(nearest-rank). 기본 제한 1초 안에 답하지 않은 결정은 timeout, 규칙에 어긋난 행동은 Invalid action으로 셉니다. 이 두 경우와 AI 오류에서는 규칙 기반 AI가 대신 두고, 이를 fallback으로 셉니다.</SourceLine>
   </section>
 }
 
-// Zero stays a plain 0; small probability gaps keep three decimals.
-function regretText(gap, kind) {
-  if (gap === 0) return kind === 'mean' ? '0점' : '0%p'
-  if (kind === 'mean') return `${gap.toFixed(2)}점`
-  const points = gap * 100
-  return `${points.toFixed(points < 1 ? 3 : 2)}%p`
+const baselineNames = { 'mean-dp': '평균 DP', 'rule-based': '규칙 기반' }
+const baselineName = version => {
+  const id = version.split(' ')[0].replace(/-kotlin-\d+$/, '')
+  if (baselineNames[id]) return baselineNames[id]
+  const model = version.match(/\(([^@)]+)/)?.[1] ?? 'LLM'
+  return `${model}${version.includes(' think ') ? ' think' : ''}`
 }
 
-function Replay({ id, setId }) {
-  const item = evaluation.examples[id]
-  const best = {
-    mean: Math.max(...item.actions.map(action => action.mean_dp_final_score)),
-    250: Math.max(...item.actions.map(action => action.target_250_best_continuation)),
-    280: Math.max(...item.actions.map(action => action.target_280_best_continuation)),
-  }
-  const pickBy = policy => item.actions.find(action => action.chosen_by.includes(policy))
+// How far each policy is from the average DP. Written by the evaluateLlm Gradle task; see docs/llm-baseline.md.
+function LlmBaseline() {
+  const rows = baseline.policies
+  const games = rows[0].games
+  const states = rows[0].states
+  const ms = value => value < 1 ? '1 ms 미만' : value < 1000 ? `${value.toFixed(0)} ms` : `${(value / 1000).toFixed(2)}초`
+  const rate = (count, total) => `${percent(count / total, 1)}`
   return <>
-    <SourceLine>출처: summary.json의 선택 사례 · 평균 DP가 진행한 시드 {item.seed}에서 실제로 나온 상태</SourceLine>
-    <div className="segments case-tabs" role="group" aria-label="사례">
-      {replayCases.map(entry => <button key={entry.id} aria-pressed={entry.id === id} onClick={() => setId(entry.id)}>{entry.title}</button>)}
-    </div>
-    <section className="card monitor-card" aria-labelledby="state-title">
-      <div className="card-head"><div><h2 id="state-title">당시 상태</h2></div></div>
-      <div className="replay-state">
-        <div className="replay-dice" aria-label={`주사위 ${item.dice.join(', ')}`}>{item.dice.map((face, index) => <Die key={index} face={face} />)}</div>
-        <dl className="facts">
-          <div><dt>시드</dt><dd>{item.seed}</dd></div>
-          <div><dt>턴</dt><dd>{item.turn} / 12</dd></div>
-          <div><dt>다시 굴리기</dt><dd>{item.rerolls_remaining}번 남음</dd></div>
-          <div><dt>현재 총점</dt><dd>{item.current_total}점</dd></div>
-          <div><dt>상단 합계</dt><dd>{item.upper_total} / 63</dd></div>
-          <div className="wide"><dt>빈칸 {item.open_slots.length}개</dt><dd>{item.open_slots.map(slot => categoryAlias[slot]).join(', ')}</dd></div>
-        </dl>
-      </div>
-    </section>
-    <section className="card monitor-card" aria-labelledby="choice-title">
-      <div className="card-head"><div><h2 id="choice-title">AI별 선택</h2></div></div>
-      <div className="table-wrap"><table className="data-table compact">
-        <thead><tr><th scope="col">AI</th><th scope="col" className="left">선택</th></tr></thead>
-        <tbody>
-          {['mean-dp', '250-dp', '280-dp'].map(policy => <tr key={policy}><th scope="row">{policyName(policy)}</th><td className="left">{actionText(pickBy(policy))}</td></tr>)}
-          <tr><th scope="row">DP 모방 모델</th><td className="left"><Missing /></td></tr>
-          <tr><th scope="row">규칙 기반</th><td className="left"><Missing /></td></tr>
-        </tbody>
+    <SourceLine>출처: docs/analysis/llm-baseline/summary.json · 판 단위는 시드 {games.firstSeed}–{games.lastSeed}의 {games.seeds}판, 상태 단위는 평균 DP가 시드 {states.firstSeed}–{states.lastSeed}에서 만난 상태 {number(states.decisions)}개</SourceLine>
+    <section className="card monitor-card" aria-labelledby="baseline-games-title">
+      <div className="card-head"><div><h2 id="baseline-games-title">혼자 둔 판</h2><p>같은 주사위 표로 끝까지 둔 결과. 규칙 위반, 오류, 시간 초과에서는 규칙 기반 AI가 대신 둡니다.</p></div></div>
+      <div className="table-wrap"><table className="ops-table decision-table">
+        <thead><tr><th scope="col">AI · policy 버전</th><th scope="col">평균 총점</th><th scope="col">DP와 같은 수</th>
+          <th scope="col">판당 손실</th><th scope="col">규칙 위반</th><th scope="col">결정 시간 p50 / p95</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.policyVersion}>
+          <th scope="row">{baselineName(row.policyVersion)}<small>{row.policyVersion}</small></th>
+          <td><b>{row.games.meanTotal.toFixed(2)}점</b><small>95% ±{row.games.ci95.toFixed(2)}</small></td>
+          <td>{rate(row.games.sameAsDp, row.games.legal)}</td>
+          <td>{row.games.regretPerGame.toFixed(1)}점</td>
+          <td>{number(row.games.invalid)}건 / {number(row.games.decisions)}</td>
+          <td>{ms(row.games.p50Ms)} / {ms(row.games.p95Ms)}</td>
+        </tr>)}</tbody>
       </table></div>
+      <SourceLine>판당 손실은 결정마다 평균 DP가 계산한 최선의 기대 총점에서 고른 수의 기대 총점을 뺀 값(Action regret)을 한 판 동안 더한 값입니다. DP와 같은 수는 기대 총점이 최선과 같은 수를 고른 비율입니다.</SourceLine>
     </section>
-    <section className="card monitor-card" aria-labelledby="action-title">
-      <div className="card-head"><div><h2 id="action-title">행동별 결과</h2>
-        <p>기대 총점은 이후 평균 DP로, 각 확률은 이후 그 목표의 DP로 진행할 때의 값입니다. Action regret는 같은 목표의 DP 선택과의 차이입니다.</p></div></div>
-      <div className="table-wrap"><table className="data-table">
-        <thead><tr><th scope="col">행동</th><th scope="col">기대 총점</th><th scope="col">regret, 평균</th>
-          <th scope="col">250점 이상</th><th scope="col">regret, 250점</th><th scope="col">280점 이상</th><th scope="col">regret, 280점</th></tr></thead>
-        <tbody>{item.actions.map((action, index) => {
-          const cells = [
-            [action.mean_dp_final_score, best.mean, 'mean'],
-            [action.target_250_best_continuation, best[250], '250'],
-            [action.target_280_best_continuation, best[280], '280'],
-          ]
-          return <tr key={index}>
-            <th scope="row">{actionText(action)}<small>{action.chosen_by.map(policyName).join(', ')}</small></th>
-            {cells.map(([value, top, kind]) => {
-              const isBest = value === top
-              return <React.Fragment key={kind}>
-                <td className={isBest ? 'best' : ''}>{kind === 'mean' ? value.toFixed(2) : percent(value)}{isBest && <small>최선</small>}</td>
-                <td>{regretText(top - value, kind)}</td>
-              </React.Fragment>
-            })}
-          </tr>
-        })}</tbody>
+    <section className="card monitor-card" aria-labelledby="baseline-states-title">
+      <div className="card-head"><div><h2 id="baseline-states-title">평균 DP가 만난 상태</h2><p>각 상태에서 답만 받고, 게임은 평균 DP가 이어 갑니다. 학습 데이터와 같은 분포입니다.</p></div></div>
+      <div className="table-wrap"><table className="ops-table decision-table">
+        <thead><tr><th scope="col">AI</th><th scope="col">DP와 같은 수</th><th scope="col">결정당 손실</th><th scope="col">규칙 위반</th><th scope="col">오류 · 시간 초과</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.policyVersion}>
+          <th scope="row">{baselineName(row.policyVersion)}</th>
+          <td>{rate(row.states.sameAsDp, row.states.legal)}</td>
+          <td>{row.states.meanRegret.toFixed(3)}점</td>
+          <td>{number(row.states.invalid)}건</td>
+          <td>{number(row.states.errors)}건 · {number(row.states.timeouts)}건</td>
+        </tr>)}</tbody>
       </table></div>
     </section>
   </>
 }
 
-const monitorTabs = [['bench', 'AI 평가'], ['replay', 'AI 선택 보기'], ['live', '경기 기록']]
+const monitorTabs = [['baseline', 'LLM 기준선'], ['live', '경기 기록']]
 
-function Monitor({ tab, setTab, matches, decisions, agents, matchError, onNew, caseId, setCaseId }) {
-  const openCase = id => { setCaseId(id); setTab('replay'); window.scrollTo(0, 0) }
+function Monitor({ tab, setTab, matches, decisions, agents, matchError, onNew }) {
   return <>
     <div className="page-heading"><div><h1>모니터링</h1></div></div>
     <div className="monitor-tabs" role="tablist" aria-label="모니터링">{monitorTabs.map(([id, title]) =>
       <button key={id} role="tab" aria-selected={tab === id} id={`tab-${id}`} aria-controls="monitor-panel" onClick={() => setTab(id)}>{title}</button>)}</div>
     <div id="monitor-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="monitor-panel">
-      {tab === 'bench' ? <Benchmark openCase={openCase} /> : tab === 'live' ? <LiveStats matches={matches} decisions={decisions} agents={agents} error={matchError} onNew={onNew} />
-        : <Replay id={caseId} setId={setCaseId} />}
+      {tab === 'baseline' ? <LlmBaseline /> : <LiveStats matches={matches} decisions={decisions} agents={agents} error={matchError} onNew={onNew} />}
     </div>
   </>
 }
@@ -811,8 +541,7 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
   const [setupError, setSetupError] = useState(null)
-  const [tab, setTab] = useState('bench')
-  const [caseId, setCaseId] = useState(replayCases[0].id)
+  const [tab, setTab] = useState('baseline')
   const [agents, setAgents] = useState([])
   const [offline, setOffline] = useState(false)
   const [matches, setMatches] = useState([])
@@ -822,8 +551,8 @@ function App() {
   const gameRef = useRef(null)
   gameRef.current = game
 
-  // The 250-point and 280-point DP join the list once the server has built their tables,
-  // so the list is fetched again each time the new-game dialog opens.
+  // The local LLM joins the list once Ollama runs with its model, so the list is fetched again
+  // each time the new-game dialog opens.
   const loadAgents = useCallback(() => {
     api.agents().then(list => { setAgents(list); setOffline(false) }).catch(() => setOffline(true))
   }, [])
@@ -905,7 +634,7 @@ function App() {
         {menu === 'game'
           ? <GamePage {...{ game, held, setHeld, selection, setSelection, act, busy, message, offline }} openSetup={() => { setSetupError(null); setDialog('setup') }}
             openRecords={() => { setTab('live'); selectMenu('monitor') }} />
-          : <Monitor {...{ tab, setTab, matches, decisions, agents, caseId, setCaseId }} matchError={matchError}
+          : <Monitor {...{ tab, setTab, matches, decisions, agents }} matchError={matchError}
             onNew={() => { selectMenu('game'); setDialog('setup') }} />}
       </div>
     </main>

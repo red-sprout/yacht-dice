@@ -49,27 +49,6 @@ tasks.named<Jar>("jar") {
     enabled = false
 }
 
-// bootRun stops the JIT at C1 by default to start faster, which doubles the target DP build time.
-tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
-    optimizedLaunch = false
-}
-
-// The served imitation checkpoint lives with the other checkpoints under artifacts/.
-tasks.named<ProcessResources>("processResources") {
-    from("../artifacts/serving") {
-        include("dp-imitation-80000-seed-100.safetensors")
-        into("imitation")
-    }
-}
-
-tasks.register<JavaExec>("evaluateVersus") {
-    group = "verification"
-    description = "Replay paired-seed games for the versus policy; see docs/versus-agent.md."
-    classpath = sourceSets["test"].runtimeClasspath
-    mainClass = "yachtdice.adapter.out.agent.VersusEvaluation"
-    maxHeapSize = "2g"
-}
-
 tasks.register<JavaExec>("evaluateLlm") {
     group = "verification"
     description = "Measure the local Ollama LLM against the average DP; see docs/llm-baseline.md."
