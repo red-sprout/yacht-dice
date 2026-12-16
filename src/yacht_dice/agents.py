@@ -1,19 +1,17 @@
 from collections.abc import Callable
-from functools import cache, partial
+from functools import cache
 from math import comb
-from pathlib import Path
 from time import perf_counter_ns
 
 from yacht_dice.expectations import dice_counts, expected_scores, possible_holds
 from yacht_dice.game import DICE_COUNT, UPPER_BONUS, UPPER_BONUS_THRESHOLD, Game
 from yacht_dice.rules import Category
 
-AGENT_NAMES = ("heuristic", "expected", "mlx")
+AGENT_NAMES = ("heuristic", "expected")
 
 type Hold = tuple[int, ...]
 type Decision = Category | tuple[int, ...]
 type Policy = Callable[[Game], Decision]
-type HoldSelector = Callable[[Hold, Category], Hold]
 
 
 def _best_open_category(game: Game) -> Category:
@@ -66,7 +64,7 @@ def _expected_gain(held: Hold, category: Category, upper_total: int) -> float:
     )
 
 
-def expected_move(game: Game, *, last_hold: HoldSelector | None = None) -> Decision:
+def expected_move(game: Game) -> Decision:
     if not game.rerolls_remaining:
         return _best_open_category(game)
 
@@ -83,9 +81,6 @@ def expected_move(game: Game, *, last_hold: HoldSelector | None = None) -> Decis
         ),
         key=lambda plan: (_expected_gain(plan[1], plan[0], upper_total), sum(plan[1])),
     )
-    if game.rerolls_remaining == 1 and last_hold is not None:
-        held = last_hold(counts, category)
-
     return reroll_positions(game.dice, held) or _best_open_category(game)
 
 
@@ -101,19 +96,12 @@ def reroll_positions(dice: tuple[int, ...], held: Hold) -> tuple[int, ...]:
     return tuple(reroll)
 
 
-def load_policy(name: str, checkpoint: Path | None = None) -> Policy:
+def load_policy(name: str) -> Policy:
     if name == "heuristic":
         return heuristic_move
     if name == "expected":
         return expected_move
-    if name != "mlx":
-        raise ValueError(f"Unknown opponent: {name}.")
-    if checkpoint is None or not checkpoint.is_file():
-        raise ValueError("The MLX opponent requires an existing --checkpoint file.")
-
-    from yacht_dice.mlx_policy import load_last_hold
-
-    return partial(expected_move, last_hold=load_last_hold(checkpoint))
+    raise ValueError(f"Unknown opponent: {name}.")
 
 
 def play_agent(game: Game, policy: Policy) -> tuple[int, int]:

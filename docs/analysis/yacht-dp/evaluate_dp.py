@@ -1,19 +1,29 @@
-"""Build the full-score and threshold Bellman tables and evaluate their policies."""
+"""Build the full-score and threshold Bellman tables and evaluate their policies.
+
+This produced the mean-dp, 250-dp and 280-dp columns of scores.csv.gz. Build the oracle first:
+    mkdir -p artifacts/yacht-dp-comparison
+    clang++ -O3 -std=c++20 -dynamiclib -pthread docs/analysis/yacht-dp/oracle.cpp \
+      -o artifacts/yacht-dp-comparison/oracle.dylib
+    uv run --no-sync python docs/analysis/yacht-dp/evaluate_dp.py
+"""
 
 import csv
 import ctypes as c
 import json
 import os
 from math import comb, isclose
+from pathlib import Path
 from time import perf_counter
-
-from evaluate_models import FIRST_SEED, GAMES, ROOT
 
 from yacht_dice.agents import reroll_positions
 from yacht_dice.evaluate_recording import TapeGame, dice_tape
 from yacht_dice.expectations import dice_counts, possible_holds, roll_outcomes
 from yacht_dice.recording_dp import ALL_OPEN, _upper_totals, open_categories_mask
 from yacht_dice.rules import Category, category_scores
+
+FIRST_SEED = 2_000_001
+GAMES = 8192
+ROOT = Path("artifacts/yacht-dp-comparison")
 
 HISTOGRAMS = tuple(roll for n in range(6) for roll, _ in roll_outcomes(n))
 INDEX = {roll: index for index, roll in enumerate(HISTOGRAMS)}

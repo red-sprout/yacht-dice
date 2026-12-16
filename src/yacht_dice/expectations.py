@@ -36,11 +36,3 @@ def expected_scores(held: tuple[int, ...]) -> tuple[float, ...]:
         for index, score in enumerate(category_scores(final_roll)):
             sums[index] += score * weight
     return tuple(total / len(FACES) ** rerolled for total in sums)
-
-
-def hold_features(
-    counts: tuple[int, ...], held: tuple[int, ...], category: Category
-) -> list[float]:
-    return [count / DICE_COUNT for count in (*counts, *held)] + [
-        float(option == category) for option in Category
-    ]
