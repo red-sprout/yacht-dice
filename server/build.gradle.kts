@@ -69,3 +69,11 @@ tasks.register<JavaExec>("evaluateVersus") {
     mainClass = "yachtdice.adapter.out.agent.VersusEvaluation"
     maxHeapSize = "2g"
 }
+
+tasks.register<JavaExec>("evaluateLlm") {
+    group = "verification"
+    description = "Measure the local Ollama LLM against the average DP; see docs/llm-baseline.md."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass = "yachtdice.adapter.out.agent.LlmBaseline"
+    maxHeapSize = "2g"
+}

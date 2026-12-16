@@ -1,5 +1,6 @@
 package yachtdice.adapter.out.agent
 
+import yachtdice.application.port.out.AgentDecision
 import yachtdice.domain.game.Category
 import yachtdice.domain.game.Rules
 import java.util.concurrent.ConcurrentHashMap
@@ -78,6 +79,29 @@ class MeanDp private constructor() {
             return Choice.Reroll(rerollPositions(dice, histograms[bestHold]), outcomes[bestHold])
         }
         return record
+    }
+
+    /**
+     * Expected points still to come after [move], or null if the rules refuse it. Comparing it with
+     * the value of [decide] gives the regret of another policy's move.
+     */
+    fun moveValue(dice: List<Int>, openMask: Int, upperTotal: Int, rerollsLeft: Int, move: AgentDecision): Double? {
+        val upper = minOf(upperTotal, Rules.UPPER_BONUS_THRESHOLD)
+        return when (move) {
+            is AgentDecision.Record -> if (openMask and move.category.bit == 0) null
+                else recordValue(openMask, upper, move.category, Rules.score(dice, move.category))
+            is AgentDecision.Reroll -> {
+                val positions = move.positions
+                if (rerollsLeft !in 1..Rules.REROLLS_PER_TURN || positions.isEmpty() ||
+                    positions.distinct().size != positions.size || positions.any { it !in 1..Rules.DICE_COUNT }
+                ) return null
+                val held = IntArray(Rules.FACES)
+                dice.forEachIndexed { i, face -> if (i + 1 !in positions) held[face - 1]++ }
+                val key = openMask * UPPERS + upper
+                val stages = outcomesByCard[key] ?: decisionOutcomes(openMask, upper)
+                stages[rerollsLeft - 1][DiceTables.histogramIndex(held)]
+            }
+        }
     }
 
     sealed interface Choice {

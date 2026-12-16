@@ -60,6 +60,9 @@ object DiceTables {
     /** Roll index, 0 to 251, of five dice. */
     fun rollIndex(dice: List<Int>): Int = index[key(Rules.counts(dice))] - firstRoll
 
+    /** Histogram index of 0 to 5 held dice, as counts for faces 1 to 6. */
+    fun histogramIndex(counts: IntArray): Int = index[key(counts)]
+
     fun categoriesOf(mask: Int): List<Category> = Category.all.filter { mask and it.bit != 0 }
 
     /** Upper totals reachable with the filled upper slots, capped at 63, as _upper_totals. */
