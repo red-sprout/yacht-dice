@@ -25,8 +25,8 @@ import kotlin.test.assertTrue
 
 /** The time limit and the fallback around agent decisions, with a stub agent. */
 class GameServiceTest {
-    private class Stub(val move: (DecisionState) -> AgentDecision) : AgentPolicyPort {
-        override fun agents() = listOf(AgentDescriptor("stub", "stub", "test", "stub-1", null))
+    private class Stub(val timeoutMs: Long? = null, val move: (DecisionState) -> AgentDecision) : AgentPolicyPort {
+        override fun agents() = listOf(AgentDescriptor("stub", "stub", "test", "stub-1", null, decisionTimeoutMs = timeoutMs))
         override fun decide(agentId: String, state: DecisionState) = move(state)
     }
 
@@ -44,12 +44,16 @@ class GameServiceTest {
 
     private val logs = Logs()
 
-    private fun service(timeout: Duration = Duration.ofMillis(200), move: (DecisionState) -> AgentDecision) = GameService(
+    private fun service(
+        timeout: Duration = Duration.ofMillis(200),
+        agentTimeoutMs: Long? = null,
+        move: (DecisionState) -> AgentDecision,
+    ) = GameService(
         games = InMemoryGameRepository(),
         matches = Matches(),
         tapes = PythonDiceTapeSource(),
         seeds = { 1 },
-        agents = Stub(move),
+        agents = Stub(agentTimeoutMs, move),
         decisions = logs,
         clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
         decisionTimeout = timeout,
@@ -93,5 +97,15 @@ class GameServiceTest {
         assertEquals(1, game.version)
         val stats = service { AgentDecision.Record(Category.CHOICE) }.decisionStats().single()
         assertEquals(listOf(1, 1, 0), listOf(stats.invalidActions, stats.fallbacks, stats.timeouts))
+    }
+
+    @Test
+    fun `an agent with its own time limit gets that limit`() {
+        val (_, log) = stepOnce(service(Duration.ofMillis(50), agentTimeoutMs = 2_000) {
+            Thread.sleep(200)
+            AgentDecision.Record(Category.CHOICE)
+        })
+        assertEquals(DecisionStatus.OK, log.status)
+        assertEquals("RECORD CHOICE", log.action)
     }
 }

@@ -42,6 +42,7 @@ React 화면에서 1~4명이 사람과 AI 자리를 섞어 한 판을 진행합�
 | 280점 도전 | 280점 이상 달성 확률 최대화 | 연결. 서버의 `TargetDpAgentPolicy` | `280-dp` |
 | 신경망형 | 모든 결정을 맡는 단일 신경망, 8만 회 학습 | 연결. 서버의 `ImitationAgentPolicy` | `imitation-80000`의 학습 시드 100 |
 | 규칙 기반 | 지금 가장 높은 칸을 노리고 그 칸에 맞는 눈만 남김 | 연결. 서버의 `RuleBasedAgentPolicy` | 공통 시드 평가 없음. 같은 시드로 따로 대조 |
+| LLM 실험 | Ollama의 로컬 LLM이 점수표를 읽고 직접 고름 | 실험. 서버의 `OllamaAgentPolicy`. Ollama가 모델을 갖고 떠 있을 때만 목록에 나옴 | 없음. 아래 [로컬 LLM 실험 AI](#로컬-llm-실험-ai)의 5판 |
 
 평균 DP의 policy 버전은 `mean-dp-kotlin-1 (FullGameDP, 190.0414855)`입니다. 괄호 안의 수는 빈 점수표에서 시작할 때의 기대 총점이며, Python `FullGameDP.start_value()`와 같습니다. 250점 DP는 `target-dp-kotlin-1 (oracle.cpp, P250 0.0859060)`, 280점 DP는 `target-dp-kotlin-1 (oracle.cpp, P280 0.0039089)`이고, 괄호 안의 수는 빈 점수표에서 목표 점수 이상을 낼 확률입니다. DP 모방 모델은 `dp-imitation-kotlin-1 (80000 steps, seed 100, 256fabcc)`이고, 마지막 값은 가중치 파일 SHA-256의 앞 8자리입니다. DP 표나 동점 처리 방식을 바꾸면 버전을 올립니다.
 
@@ -157,7 +158,7 @@ Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 
 | Domain | `domain.game`, `domain.match` | `Game` 애그리거트가 자리(`Seat`), 점수표(`Scorecard`), 주사위 표(`DiceTape`), 차례, 남은 다시 굴리기, 이벤트 기록을 갖습니다. 합법 행동, 점수와 새로 받는 보너스, 종료, 공동 순위와 승패를 판정합니다. 명령을 받을 때마다 `version`이 1씩 오르고, 다른 버전을 적은 명령은 거절합니다. 규칙 버전은 `yacht-v1`입니다. |
 | Application | `application` | 유스케이스(`StartGame`, `GetGame`, `Reroll`, `RecordScore`, `PlayAgentStep`, `ListAgents`, `ListMatches`)를 `GameService`가 구현합니다. 명령은 게임별 잠금 안에서 실행하고, 마지막 칸이 채워지는 명령에서만 경기 기록을 한 번 남깁니다. |
 | Outbound port | `application.port.out` | `GameRepository`, `MatchRecordRepository`, `DecisionLogRepository`, `DiceTapeSource`, `SeedSource`, `AgentPolicyPort` |
-| Outbound adapter | `adapter.out` | H2 DB의 게임, 경기 기록, 결정 기록 저장소와 예전 JSON Lines 경기 파일 가져오기, Python과 같은 주사위 표, 평균 DP, 고점 DP, DP 모방 모델, 규칙 기반. AI 어댑터는 `CombinedAgentPolicy`로 묶어 하나의 `AgentPolicyPort`로 연결합니다 |
+| Outbound adapter | `adapter.out` | H2 DB의 게임, 경기 기록, 결정 기록 저장소와 예전 JSON Lines 경기 파일 가져오기, Python과 같은 주사위 표, 평균 DP, 고점 DP, DP 모방 모델, 규칙 기반, Ollama 로컬 LLM. AI 어댑터는 `CombinedAgentPolicy`로 묶어 하나의 `AgentPolicyPort`로 연결합니다 |
 | Inbound adapter | `adapter.in.web` | REST 컨트롤러와 오류 응답 |
 
 | API | 하는 일 |
@@ -173,6 +174,44 @@ Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 
 
 게임 상태에는 자리별 점수표, 상단 합계, 보너스, 총점, 현재 차례의 주사위와 남은 다시 굴리기, 빈칸별 기록 점수와 새 보너스와 기록 후 총점, 이벤트 기록, 순위가 들어 있습니다. 규칙이 허용하지 않는 명령은 422, 버전이 다른 명령은 409로 거절하며, 두 경우 모두 이유와 바뀌지 않은 게임 상태를 함께 돌려줍니다. 화면은 그 상태로 다시 그리므로, `기록`을 두 번 눌러도 점수는 한 번만 기록됩니다.
 
+## 로컬 LLM 실험 AI
+
+범용 LLM이 요트 다이스를 얼마나 두는지 보려고 [Ollama](https://ollama.com)로 띄운 로컬 LLM을 AI 자리에 붙였습니다. [`OllamaAgentPolicy.kt`](../server/src/main/kotlin/yachtdice/adapter/out/agent/OllamaAgentPolicy.kt)가 결정마다 Ollama의 `/api/chat`을 부릅니다. 모델은 규칙 설명과 함께 아래 내용을 받습니다. 사람이 웹 화면에서 보는 정보와 같습니다.
+
+- 턴, 남은 다시 굴리기, 위치별 주사위 눈
+- 빈칸마다 지금 기록하면 받을 점수와 새로 받을 상단 보너스
+- 채운 칸의 점수, 상단 합계와 총점, 다른 참가자의 총점
+
+답은 `{"target": 노리는 칸, "action": "reroll" 또는 "record", "reroll": 다시 굴릴 위치}` 형식입니다. Ollama에 JSON 스키마를 넘겨 이 형식을 벗어난 답은 나오지 않게 했습니다. 다만 이미 채운 칸이나 다시 굴릴 수 없을 때의 다시 굴리기처럼 규칙에 맞는지는 막지 않았습니다. 그런 답은 그대로 게임에 넘겨 `INVALID`로 남기고 규칙 기반 AI가 대신 둡니다. 온도는 0으로 두고 모델의 생각 단계(`think`)는 껐습니다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 기본 모델 | `qwen3:8b`. `--yacht.llm.model`로 바꿈 |
+| 목록에 나오는 조건 | Ollama가 `--yacht.llm.base-url`(기본 `http://127.0.0.1:11434`)에서 답하고 그 모델을 받아 둠. 15초마다 다시 확인 |
+| policy 버전 | `ollama-llm-1 (qwen3:8b@500a1f067a9f)`. 앞은 프롬프트 버전, 뒤는 모델 이름과 digest 앞 12자리 |
+| 시간 제한 | AI 기본 1초 대신 30초(`--yacht.llm.timeout-ms`). AI 종류마다 따로 제한을 둘 수 있게 `AgentDescriptor.decisionTimeoutMs`를 더함 |
+| 대전형과의 관계 | 대전형은 상대를 다시 두어 보며 수를 고르는데, LLM 자리는 그렇게 다시 둘 수 없어 평균 DP로 근사함 |
+
+MacBook(Apple M5, 32GB)에서 `qwen3:8b`로 시드 `2000001`부터 `2000005`까지 혼자 하는 게임을 API로 한 판씩 두었습니다.
+
+| 시드 | LLM 실험 | 규칙 기반(같은 시드) |
+| --- | ---: | ---: |
+| 2000001 | 77 | 153 |
+| 2000002 | 82 | 175 |
+| 2000003 | 74 | 93 |
+| 2000004 | 90 | 203 |
+| 2000005 | 49 | 112 |
+| 평균 | 74.4 | 147.2 |
+
+결정 157개의 p50 latency는 1.62초, p95는 1.88초였습니다. 첫 결정은 모델을 메모리에 올리느라 5.1초 걸렸습니다. timeout과 오류는 없었고 규칙 위반은 2건이었습니다. 수순을 보면 첫 턴에 6을 버리고 에이스에 1점을 기록하거나, 상단 칸을 에이스부터 차례로 채우는 등 점수표 전체를 보는 판단이 약했습니다. 브라우저에서도 1인 게임에 LLM 실험을 골라 끝까지 진행했고(81점), 진행 문구는 `LLM 실험이 서버에서 결정하는 중`으로 나왔습니다.
+
+| 검증 | 결과 |
+| --- | --- |
+| 목록 조건(`OllamaAgentPolicyTest`) | Ollama가 꺼져 있거나 다른 모델만 있으면 목록에 없고, 확인 결과는 15초 동안 다시 묻지 않음 |
+| 요청 내용 | 모델 이름, 12칸 스키마, 프롬프트의 주사위와 빈칸 점수, 채운 칸은 기록 후보에서 뺌 |
+| 답 읽기 | 답을 고치지 않고 읽음. 빈 다시 굴리기는 게임이 거절하고, 없는 칸이나 행동은 오류 |
+| AI별 시간 제한(`GameServiceTest`) | 서버 제한 50ms에서도 자기 제한 2초인 AI의 200ms 결정은 `OK` |
+
 ## DB 저장과 AI 결정 기록
 
 게임, 끝난 경기, AI 결정은 H2 파일 DB(`server/data/yacht-dice.mv.db`)에 저장합니다. H2는 서버 jar 안에서 돌아가므로 MacBook과 Dell 모두 따로 설치할 것이 없습니다. 표는 Flyway 마이그레이션 [`V1__games_matches_decisions.sql`](../server/src/main/resources/db/migration/V1__games_matches_decisions.sql)이 서버 시작 때 만들고, SQL은 다른 DB로 옮기기 쉽도록 표준 문법만 씁니다.
@@ -185,7 +224,7 @@ Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 
 
 게임 상태를 통째로 저장하지 않고 이벤트만 저장합니다. 서버를 다시 시작하면 저장된 시드로 주사위 표를 다시 만들고, 이벤트의 다시 굴리기와 기록을 도메인 규칙에 차례로 다시 적용해 게임을 복원합니다. 다시 적용해서 나온 이벤트가 저장된 이벤트와 하나라도 다르면 복원을 거절합니다. 진행 중인 게임은 메모리에도 두어 명령마다 DB를 다시 읽지 않습니다. 끝난 게임은 메모리에서 빼고, 요청이 오면 DB에서 다시 만듭니다. 예전 서버가 `server/data/matches.jsonl`에 남긴 경기는 시작할 때 한 번 옮기고, 이미 옮긴 경기는 건너뜁니다.
 
-AI 차례가 오면 서버는 별도 스레드에서 AI에 결정을 요청하고, 상태를 넘긴 뒤 답을 받기까지의 시간을 잽니다. 다음 세 경우에는 AI의 답 대신 규칙 기반 AI의 행동을 두고, 이를 fallback으로 셉니다. 기본 제한은 1초이며 `--yacht.agent.timeout-ms`로 바꿀 수 있습니다.
+AI 차례가 오면 서버는 별도 스레드에서 AI에 결정을 요청하고, 상태를 넘긴 뒤 답을 받기까지의 시간을 잽니다. 다음 세 경우에는 AI의 답 대신 규칙 기반 AI의 행동을 두고, 이를 fallback으로 셉니다. 기본 제한은 1초이며 `--yacht.agent.timeout-ms`로 바꿀 수 있습니다. LLM 실험만 30초를 따로 씁니다.
 
 | 결과 | 조건 |
 | --- | --- |

@@ -44,6 +44,8 @@ data class AgentDescriptor(
     val evaluationId: String?,
     val minSeats: Int = 1,
     val defaultSeatCounts: Set<Int> = emptySet(),
+    /** A longer time limit than the server default, for a slow agent such as a local LLM. */
+    val decisionTimeoutMs: Long? = null,
 )
 
 data class PublicMatch(

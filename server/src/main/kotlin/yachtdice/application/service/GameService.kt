@@ -112,8 +112,9 @@ class GameService(
         var status = DecisionStatus.OK
         var decision: PolicyDecision? = try {
             deciders.submit<PolicyDecision> { agents.decideWithDetails(controller.agentId, state) }.let { future ->
+                val limit = agents.find(controller.agentId)?.decisionTimeoutMs?.let(Duration::ofMillis) ?: decisionTimeout
                 try {
-                    future.get(decisionTimeout.toNanos(), TimeUnit.NANOSECONDS)
+                    future.get(limit.toNanos(), TimeUnit.NANOSECONDS)
                 } catch (timeout: TimeoutException) {
                     future.cancel(true)
                     throw timeout

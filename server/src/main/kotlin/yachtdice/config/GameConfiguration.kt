@@ -10,6 +10,7 @@ import tools.jackson.databind.json.JsonMapper
 import yachtdice.adapter.out.agent.CombinedAgentPolicy
 import yachtdice.adapter.out.agent.ImitationAgentPolicy
 import yachtdice.adapter.out.agent.MeanDpAgentPolicy
+import yachtdice.adapter.out.agent.OllamaAgentPolicy
 import yachtdice.adapter.out.agent.RuleBasedAgentPolicy
 import yachtdice.adapter.out.agent.TargetDpAgentPolicy
 import yachtdice.adapter.out.agent.VersusAgentPolicy
@@ -38,20 +39,30 @@ class GameConfiguration {
      * The average DP, the DP imitation model and the rule-based player are ready before the server takes requests. The 250-point and 280-point DP
      * tables are built in the background and their agents are listed once they are ready.
      * Set yacht.target-dp.enabled=false to leave them out, for example on a machine with little memory.
+     * The local LLM experiment is listed last, and only while Ollama runs with the model pulled.
      */
     @Bean
     fun agentPolicy(
         @Value("\${yacht.target-dp.enabled:true}") targetDp: Boolean,
         @Value("\${yacht.agent.timeout-ms:1000}") timeoutMs: Long,
         @Value("\${yacht.versus.budget-ms:100}") versusBudgetMs: Long,
+        @Value("\${yacht.llm.enabled:false}") llmEnabled: Boolean,
+        @Value("\${yacht.llm.base-url:http://127.0.0.1:11434}") llmBaseUrl: String,
+        @Value("\${yacht.llm.model:qwen3:8b}") llmModel: String,
+        @Value("\${yacht.llm.timeout-ms:30000}") llmTimeoutMs: Long,
+        mapper: JsonMapper,
     ): AgentPolicyPort {
         val mean = MeanDpAgentPolicy.build()
         val ready = listOf(mean, ImitationAgentPolicy.load(), RuleBasedAgentPolicy())
-        if (!targetDp) return CombinedAgentPolicy(ready)
+        val llm = if (llmEnabled) {
+            val limit = Duration.ofMillis(llmTimeoutMs)
+            listOf(OllamaAgentPolicy(llmModel, OllamaAgentPolicy.HttpTransport(llmBaseUrl, limit), mapper, limit))
+        } else emptyList()
+        if (!targetDp) return CombinedAgentPolicy(ready + llm)
         val target = TargetDpAgentPolicy.background()
         val fixed = ready + target
         val budget = Duration.ofMillis(minOf(versusBudgetMs, timeoutMs / 2).coerceAtLeast(0))
-        return CombinedAgentPolicy(fixed + VersusAgentPolicy(mean, CombinedAgentPolicy(fixed), target::available, budget))
+        return CombinedAgentPolicy(fixed + VersusAgentPolicy(mean, CombinedAgentPolicy(fixed), target::available, budget) + llm)
     }
 
     @Bean

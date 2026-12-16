@@ -75,8 +75,11 @@ class VersusAgentPolicy(
                 if (expired()) return PolicyDecision(baseline, meanFallback = true)
                 val agentIdForSeat = (seat.controller as? Controller.Agent)?.agentId
                     ?: if (humansPlayMean) MeanDpAgentPolicy.AGENT_ID else RuleBasedAgentPolicy.AGENT_ID
-                // Another adaptive opponent is approximated by mean DP to avoid nested rollouts.
-                val policyId = if (agentIdForSeat == ID) MeanDpAgentPolicy.AGENT_ID else agentIdForSeat
+                // Another adaptive opponent is approximated by mean DP to avoid nested rollouts, and so is
+                // one that cannot be replayed here, such as the local LLM.
+                val policyId = if (agentIdForSeat == ID || opponentPolicies.find(agentIdForSeat) == null) {
+                    MeanDpAgentPolicy.AGENT_ID
+                } else agentIdForSeat
                 val total = finish(match.scorecards[seat.index], tape, policyId, null, ::expired)
                     ?: return PolicyDecision(baseline, meanFallback = true)
                 highest = maxOf(highest, total)

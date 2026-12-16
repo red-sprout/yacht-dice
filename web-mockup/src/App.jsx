@@ -105,7 +105,7 @@ function Setup({ agents, close, begin, error }) {
   const [seats, setSeats] = useState(() => makeSeats(2, agents.length ? 1 : 0))
   const [busy, setBusy] = useState(false)
   useEffect(() => { dialog.current.showModal() }, [])
-  const order = ['versus-dp', 'mean-dp', '250-dp', '280-dp', 'dp-imitation', 'rule-based']
+  const order = ['versus-dp', 'mean-dp', '250-dp', '280-dp', 'dp-imitation', 'rule-based', 'ollama-llm']
   const choices = agents.filter(agent => count >= (agent.minSeats ?? 1))
     .sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id))
   const defaultAgent = choices.find(agent => agent.defaultSeatCounts?.includes(count))

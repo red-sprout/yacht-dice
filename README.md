@@ -87,6 +87,37 @@ uses 2303, and so on. Every seat in a game reads the same dice tape, so each
 player starts each turn from the same first roll. Add `&ai-delay=40` to wait
 40 ms between AI moves instead of 450 ms.
 
+### Local LLM experiment (optional)
+
+The server can also seat a local LLM served by [Ollama](https://ollama.com). For
+every decision the model gets the rules, the dice and the points each open slot
+would score now, and answers in JSON. It is an experiment: with `qwen3:8b` on
+the MacBook it takes about 1.6 seconds a decision and scores about half of what
+the rule-based player does. The web app lists it as "LLM 실험" only while Ollama
+answers at <http://127.0.0.1:11434> with the model pulled. The server checks
+again every 15 seconds, so Ollama can start before or after it.
+
+```sh
+brew install ollama
+ollama serve
+```
+
+In another terminal, download the model once (about 5.2 GB).
+
+```sh
+ollama pull qwen3:8b
+```
+
+Choose another model or address with `--yacht.llm.model` and
+`--yacht.llm.base-url`, or turn the agent off with `--yacht.llm.enabled=false`.
+LLM decisions get their own 30-second limit, `--yacht.llm.timeout-ms`. As with
+every AI, a timeout, an error or an illegal move is logged and the rule-based
+player moves instead.
+
+```sh
+server/gradlew -p server bootRun --args="--yacht.llm.model=qwen3:4b"
+```
+
 ### Check
 
 Run the server tests, then build the web app into `web-mockup/dist/`. CI runs

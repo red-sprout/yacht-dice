@@ -224,6 +224,8 @@ class GameApiTest {
         fun properties(registry: DynamicPropertyRegistry) {
             registry.add("spring.datasource.url") { "jdbc:h2:mem:game-api;DB_CLOSE_DELAY=-1" }
             registry.add("yacht.import-match-file") { "" }
+            // The agents list is checked exactly, so a local Ollama must not add the LLM experiment.
+            registry.add("yacht.llm.enabled") { false }
         }
     }
 }
