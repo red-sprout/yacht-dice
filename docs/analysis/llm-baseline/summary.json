@@ -65,5 +65,38 @@
       "p50Ms" : 0.0,
       "p95Ms" : 0.0
     }
+  }, {
+    "policyVersion" : "ollama-llm-1 (qwen3:8b@500a1f067a9f)",
+    "games" : {
+      "firstSeed" : 2000001,
+      "lastSeed" : 2000064,
+      "seeds" : 64,
+      "decisions" : 2009,
+      "invalid" : 46,
+      "errors" : 0,
+      "timeouts" : 0,
+      "sameAsDp" : 403,
+      "legal" : 1963,
+      "meanRegret" : 3.4208487249108535,
+      "p50Ms" : 1692.1,
+      "p95Ms" : 2060.7,
+      "meanTotal" : 84.796875,
+      "ci95" : 6.043676967989171,
+      "regretPerGame" : 104.92384448437508
+    },
+    "states" : {
+      "firstSeed" : 2900001,
+      "lastSeed" : 2900059,
+      "seeds" : 59,
+      "decisions" : 2021,
+      "invalid" : 22,
+      "errors" : 0,
+      "timeouts" : 0,
+      "sameAsDp" : 553,
+      "legal" : 1999,
+      "meanRegret" : 4.071147019009501,
+      "p50Ms" : 1954.7,
+      "p95Ms" : 2443.6
+    }
   } ]
 }

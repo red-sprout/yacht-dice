@@ -127,7 +127,6 @@ try {
     [...document.querySelectorAll('.score-option')].sort((a, b) => parseInt(b.textContent) - parseInt(a.textContent))[0].click();`)
   await scene('web-mockup-result.png', desktop, seed, `await setupGame(2, 1); await startGame(); await playHuman();`)
   await scene('web-mockup-monitor.png', desktop, seed, `await menu('모니터링')`)
-  await scene('web-mockup-monitor-full.png', desktop, seed, `await menu('모니터링')`, { fullPage: true })
   await scene('web-mockup-records.png', desktop, seed, `
     await setupGame(1, 0); await startGame(); await playHuman();
     await setupGame(3, 1); await startGame(); await playHuman();

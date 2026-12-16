@@ -1,27 +1,26 @@
 # yacht-dice
 
-Play a 12-turn Yacht Dice score challenge or compare your score with a computer opponent.
+A Yacht Dice web game, and the groundwork for teaching a local LLM to play it.
+The average DP computes the move with the highest expected final score in any
+state. The goal is to fine-tune a Qwen model, served by Ollama, on the DP's moves
+until it chooses as well as the DP. The untrained model has been measured; see
+the [LLM baseline](docs/llm-baseline.md).
 
-See the [first release scope and rules](docs/v1-rules.md) for scoring and turn rules.
-The [web game and AI monitoring document](docs/web-mockup.md) covers the React screens and the Kotlin server.
+- [Rules](docs/v1-rules.md)
+- [Web game and server](docs/web-mockup.md)
+- [Status, plan and earlier experiments](docs/implementation-status.md)
 
 ## Web game
 
-The web game has two parts. The Kotlin Spring Boot server in `server/` owns the
-rules: turns, dice, legal moves, scores, the upper bonus, rankings and the match
-history. The React app in `web-mockup/` shows the state the server returns and
-sends the player's choices back. An AI seat plays one of six connected
-policies: the average DP, ported from `FullGameDP` in
-`src/yacht_dice/recording_dp.py`; the 250-point and 280-point DP, ported from
-`docs/analysis/yacht-dp/oracle.cpp`; and the DP imitation model, the MLX
-network of `src/yacht_dice/train_imitation.py` run in Kotlin without MLX. Its
-weights, `artifacts/serving/dp-imitation-80000-seed-100.safetensors`, are the
-one checkpoint kept in git, and the server build packages them into the jar.
-The rule-based player ports `heuristic_move` from `src/yacht_dice/agents.py`.
-The versus player uses public scorecards and paired rollouts to choose moves
-and is the default for games with two to four seats once the target tables
-are ready. Solo AI games use the average DP by default. See the
-[versus policy and paired evaluation](docs/versus-agent.md).
+The Kotlin Spring Boot server in `server/` owns the rules: turns, dice, legal
+moves, scores, the upper bonus, rankings and the match history. The React app
+in `web-mockup/` shows the state the server returns and sends the player's
+choices back. An AI seat plays one of three policies:
+
+- the average DP, ported from `FullGameDP` in `src/yacht_dice/recording_dp.py`;
+- the rule-based player, ported from `heuristic_move` in `src/yacht_dice/agents.py`,
+  which also moves for any AI that times out, fails or breaks the rules;
+- the local LLM, when Ollama runs with its model.
 
 You need Java 21 for the server and Node.js 18 or later for the web app. Vite 6
 accepts Node 18, 20 and 22 or later. CI uses Java 21 (Temurin) and Node 24. Run
@@ -43,24 +42,14 @@ The first Gradle run downloads Gradle and the server's libraries.
 
 ### Run
 
-Start the game server. It builds the average DP tables and loads the
-imitation model in about a second, then listens on <http://127.0.0.1:8080>. The 250-point and 280-point DP tables take
-220 MB more and about 25 seconds on the MacBook or a minute on the Dell to
-build. The server adds both target policies and the versus policy to the list
-when the tables are ready. Games, finished matches and every AI decision are stored in the
-H2 database file `server/data/yacht-dice.mv.db`, so a game in progress carries on
+Start the game server. It builds the average DP tables in about a second, then
+listens on <http://127.0.0.1:8080>. Games, finished matches and every AI
+decision are stored in the H2 database file `server/data/yacht-dice.mv.db`, so a game in progress carries on
 after a restart. Flyway creates the tables on first start, and matches from an
 older `server/data/matches.jsonl` are copied in once. Stop it with Ctrl+C.
 
 ```sh
 server/gradlew -p server bootRun
-```
-
-On a machine with little memory, disable the target DP tables. The two target
-policies and the versus policy then stay out of the list.
-
-```sh
-server/gradlew -p server bootRun --args="--yacht.target-dp.enabled=false"
 ```
 
 In a second terminal, install the web packages once and start the web app.
@@ -87,14 +76,14 @@ uses 2303, and so on. Every seat in a game reads the same dice tape, so each
 player starts each turn from the same first roll. Add `&ai-delay=40` to wait
 40 ms between AI moves instead of 450 ms.
 
-### Local LLM experiment (optional)
+### Local LLM
 
 The server can also seat a local LLM served by [Ollama](https://ollama.com). For
 every decision the model gets the rules, the dice and the points each open slot
-would score now, and answers in JSON. It is an experiment: with `qwen3:8b` on
-the MacBook it takes about 1.6 seconds a decision and scores about half of what
-the rule-based player does. The web app lists it as "LLM 실험" only while Ollama
-answers at <http://127.0.0.1:11434> with the model pulled. The server checks
+would score now, and answers in JSON. Untrained, `qwen3:8b` on the MacBook
+takes about 1.6 seconds a decision and scores far below the rule-based player.
+The web app lists it as "LLM 실험" only while Ollama answers at
+<http://127.0.0.1:11434> with the model pulled. The server checks
 again every 15 seconds, so Ollama can start before or after it.
 
 ```sh
@@ -113,8 +102,7 @@ Choose another model or address with `--yacht.llm.model` and
 LLM decisions get their own 30-second limit, `--yacht.llm.timeout-ms`.
 `--yacht.llm.think=true` lets a reasoning model think before it answers. With
 `qwen3:8b` on the MacBook that took one to five minutes a decision, so raise
-the limit with it. As with
-every AI, a timeout, an error or an illegal move is logged and the rule-based
+the limit with it. As with every AI, a timeout, an error or an illegal move is logged and the rule-based
 player moves instead.
 
 ```sh
@@ -132,13 +120,11 @@ npm --prefix web-mockup run build
 ```
 
 The server tests compare the average DP with reference values exported from the
-Python DP, the 250-point and 280-point DP with values exported from the C++
-oracle, the imitation model with values exported from MLX and the rule-based
-player with moves exported from Python, replay the 8,192 evaluation seeds for
-all five, check the
+Python DP and the rule-based player with moves exported from Python, replay the
+8,192 evaluation seeds for both, check the value the DP gives any move, check the
 rules on the domain model, rebuild stored games after a restart, check the
-decision time limit and fallback, and play full games through the HTTP API. They need
-about 2 GB of memory and take about a minute.
+decision time limit and fallback, talk to a fake Ollama, and play full games
+through the HTTP API. They need about 2 GB of memory and take about a minute.
 
 To serve the built web app instead of the dev server, run the preview server.
 It forwards `/api` the same way and also starts at port 4173.
@@ -168,68 +154,40 @@ node web-mockup/scripts/capture.mjs http://127.0.0.1:4173
 ```
 
 The DP reference fixture in `server/src/test/resources/mean-dp/` comes from the
-Python DP. Regenerate it after changing the Python rules or DP.
+Python DP, and the one in `server/src/test/resources/rule-based/` from the Python
+rule-based player. Regenerate them after changing the Python rules or DP.
 
 ```sh
 uv run --no-sync python server/scripts/export_mean_dp_fixture.py
+uv run --no-sync python server/scripts/export_rule_based_fixture.py
 ```
 
-The fixture in `server/src/test/resources/target-dp/` comes from the C++
-oracle. Compile the oracle as in
-[dp-objective-comparison.md](docs/dp-objective-comparison.md), then export it.
+## Measure the LLM
+
+The `evaluateLlm` task compares a policy with the average DP and writes one CSV
+row per decision: the move, the DP's move, the expected points the move gives up
+(regret), its status and time. `games` plays solo games on the given seeds.
+`states` asks about every state the average DP reaches on the seeds, without
+playing the answers. A stopped run resumes where it left off. Pass `mean-dp` or
+`rule-based` instead of a model name to measure the server's own policies.
 
 ```sh
-uv run --no-sync python server/scripts/export_target_dp_fixture.py
+server/gradlew -p server evaluateLlm --args="games 2000001 64 $PWD/artifacts/llm-baseline/qwen3-8b.csv qwen3:8b"
+server/gradlew -p server evaluateLlm --args="states 2900001 100 $PWD/artifacts/llm-baseline/qwen3-8b.csv qwen3:8b 30000 2000"
+server/gradlew -p server evaluateLlm --args="summary $PWD/artifacts/llm-baseline/qwen3-8b.csv"
 ```
 
-The fixture in `server/src/test/resources/imitation/` comes from the MLX model
-on the CPU. Export it on Apple silicon with the `train-mlx` extra installed.
+The `json` mode writes the table the monitoring page shows from several CSV files.
 
 ```sh
-uv run --no-sync python server/scripts/export_imitation_fixture.py
+server/gradlew -p server evaluateLlm --args="json $PWD/docs/analysis/llm-baseline/summary.json $PWD/artifacts/llm-baseline/mean-dp.csv $PWD/artifacts/llm-baseline/rule-based.csv $PWD/artifacts/llm-baseline/qwen3-8b.csv"
 ```
-
-The fixture in `server/src/test/resources/rule-based/` comes from the Python
-rule-based player. It runs in the base environment.
-
-```sh
-uv run python server/scripts/export_rule_based_fixture.py
-```
-
-See [web-mockup.md](docs/web-mockup.md) for the screens, the server design, the
-API and the checks.
-
-## Play in the terminal
-
-From the repository root, install the base environment and start a solo game.
-
-```sh
-uv sync --locked --managed-python
-uv run --no-sync python -m yacht_dice
-```
-
-Press Enter to start. Enter a scorecard number to record that slot, or enter
-`r 1 3` to reroll dice at positions 1 and 3. Each open slot shows its score and
-any bonus it would earn on the current roll. The final scorecard appears after
-the 12th turn.
-
-The solo game and both baseline opponents run on MacBook and Dell Ubuntu with
-the base environment. Use `--seed` to repeat a game with the same moves.
-
-```sh
-uv run --no-sync python -m yacht_dice --seed 86 --opponent heuristic
-uv run --no-sync python -m yacht_dice --seed 86 --opponent expected
-```
-
-The computer fills its own scorecard from the same initial seed. The higher
-total wins and equal totals draw. Each game records one unused category per
-turn, with up to two rerolls. An upper section total of at least 63 earns a
-35-point bonus.
 
 ## Development
 
-Install uv, then run these commands from the repository root. uv installs the
-Python version in `.python-version` when it is missing.
+The Python package holds the rules, the average DP and the generator of DP
+training data. Install uv, then run these commands from the repository root. uv
+installs the Python version in `.python-version` when it is missing.
 
 ```sh
 uv sync --locked --managed-python
@@ -241,68 +199,12 @@ uv run --no-sync pytest
 On the Dell Ubuntu server, use `~/.local/bin/uv` if a non-interactive SSH shell
 doesn't have uv on its path. Install from the same checkout and lockfile.
 
-## Train on Apple silicon
-
-On an Apple silicon Mac, install the optional MLX dependencies and train on
-the GPU. The trainer learns which dice to keep when the target category is
-already chosen and one reroll remains. It holds out entire rolls for validation
-and reports the average expected points lost against the exact best hold.
+The [DP dataset](docs/scorecard-dataset.md) lists each state's legal moves with
+their expected totals. Generate it into a new directory.
 
 ```sh
-uv sync --locked --managed-python --extra train-mlx
-uv run --no-sync python -m yacht_dice.train_mlx --epochs 40 --seed 100 --output artifacts/last-reroll-v1.safetensors
-uv run --no-sync python -m yacht_dice --seed 86 --opponent mlx --checkpoint artifacts/last-reroll-v1.safetensors
+uv run --no-sync python -m yacht_dice.generate_dataset --seed 2301 --output artifacts/dp-dataset-128-repro
 ```
 
-The trainer prints its seed, validation metrics, and training duration as JSON.
-Keep checkpoints under `artifacts/`. The MLX opponent requires a checkpoint and
-the optional dependencies on the Mac. Dell runs the terminal game and baseline
-opponents locally.
-
-### Continue a training run
-
-To train an existing model for four more hours, use its weights for the first
-start and a new state file for this run. Repeat the same command after an
-interruption. It resumes from the most recent saved epoch, including the
-optimizer and batch shuffle state, and counts only time spent in the training
-loop toward the four hours.
-
-```sh
-caffeinate -i uv run --no-sync python -m yacht_dice.train_mlx --seconds 14400 --seed 100 \
-  --init-weights artifacts/last-reroll-v1.safetensors \
-  --state artifacts/last-reroll-4h-state.safetensors \
-  --output artifacts/last-reroll-4h.safetensors
-```
-
-The trainer saves progress roughly every minute. Compare the final checkpoint
-with the starting weights on the fixed evaluation games.
-
-```sh
-uv run --no-sync python -m yacht_dice.evaluate --games 256 \
-  --checkpoint artifacts/last-reroll-v1.safetensors \
-  --checkpoint artifacts/last-reroll-4h.safetensors
-```
-
-## Compare opponents
-
-The heuristic scores the current roll and keeps dice using fixed rules. The
-expected-score opponent enumerates possible holds and calculates the expected
-points from one reroll, including the chance of earning the upper bonus. It uses
-that calculation at both reroll opportunities and chooses the recorded category
-by its immediate points and bonus. The MLX opponent uses the expected-score
-policy for the first reroll, the target category, and the recorded category. The
-model chooses the hold only at the last reroll, once the target has been chosen.
-
-```sh
-uv run --no-sync python -m yacht_dice.evaluate --games 256
-uv run --no-sync python -m yacht_dice.evaluate --games 256 --checkpoint artifacts/last-reroll-v1.safetensors
-```
-
-The second command runs on the Mac after training. Pass `--checkpoint` again
-with a different filename to compare an earlier model in the same run. Each
-policy plays seeds `700001` through `700256` with the commands above. Training
-uses individual roll outcomes and does not use these game seeds. The JSON report
-includes mean scores, paired wins, losses and draws, win rates, checkpoint
-hashes, and mean decision time. Win rates count only wins in the numerator and
-include draws in the denominator. Decision timing excludes game updates, model
-loading, and one warm-up game per policy.
+MLX stays in the optional `train-mlx` extra for Apple silicon, for the
+fine-tuning to come. Keep checkpoints under `artifacts/`.
