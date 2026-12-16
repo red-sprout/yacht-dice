@@ -33,8 +33,8 @@ class OllamaAgentPolicyTest {
 
     private val pulled = """{"models":[{"name":"qwen3:8b","digest":"0123456789abcdef0123"}]}"""
 
-    private fun policy(fake: FakeOllama, clock: LongArray = longArrayOf(0)) =
-        OllamaAgentPolicy("qwen3:8b", fake, mapper, Duration.ofSeconds(30), Duration.ofSeconds(15)) { clock[0] }
+    private fun policy(fake: FakeOllama, clock: LongArray = longArrayOf(0), think: Boolean = false) =
+        OllamaAgentPolicy("qwen3:8b", fake, mapper, Duration.ofSeconds(30), think, Duration.ofSeconds(15)) { clock[0] }
 
     @Test
     fun `it is listed only while Ollama has the model, checked at most every 15 seconds`() {
@@ -67,6 +67,7 @@ class OllamaAgentPolicyTest {
         val request = mapper.readTree(fake.posted.single())
         assertEquals("qwen3:8b", request["model"].asString())
         assertEquals(false, request["stream"].asBoolean())
+        assertEquals(false, request["think"].asBoolean())
         assertEquals(12, request["format"]["properties"]["target"]["enum"].size())
         val prompt = request["messages"][1]["content"].asString()
         assertContains(prompt, "Turn 3 of 12. Rerolls left: 2.")
@@ -94,5 +95,14 @@ class OllamaAgentPolicyTest {
         assertContains(prompt, "- FOURS: 8 (+35 bonus)")
         assertContains(prompt, "Upper slots total: 55 (bonus at 63). Your total: 55.")
         assertTrue(prompt.endsWith("No rerolls left: record now."))
+    }
+
+    @Test
+    fun `thinking is asked for and named in the policy version`() {
+        val fake = FakeOllama(pulled, """{"target":"CHOICE","action":"record","reroll":[]}""")
+        val agent = policy(fake, think = true)
+        assertEquals("ollama-llm-1 think (qwen3:8b@0123456789ab)", agent.agents().single().policyVersion)
+        agent.decide(OllamaAgentPolicy.AGENT_ID, DecisionState(listOf(1, 2, 3, 4, 6), 0, Scorecard()))
+        assertEquals(true, mapper.readTree(fake.posted.single())["think"].asBoolean())
     }
 }

@@ -32,6 +32,8 @@ class OllamaAgentPolicy(
     private val http: Transport,
     private val mapper: JsonMapper,
     private val decisionTimeout: Duration,
+    /** Lets a reasoning model such as qwen3 think before it answers. Slower, and named in the policy version. */
+    private val think: Boolean = false,
     private val probeEvery: Duration = Duration.ofSeconds(15),
     private val nanoTime: () -> Long = System::nanoTime,
 ) : AgentPolicyPort {
@@ -81,7 +83,7 @@ class OllamaAgentPolicy(
                 id = AGENT_ID,
                 name = "LLM 실험",
                 objective = "Ollama로 띄운 $model 모델이 점수표를 읽고 직접 고릅니다. 느리고, 규칙을 어기면 규칙 기반 AI가 대신 둡니다.",
-                policyVersion = "$PROMPT_VERSION ($model@${it.take(12)})",
+                policyVersion = "$PROMPT_VERSION${if (think) " think" else ""} ($model@${it.take(12)})",
                 evaluationId = null,
                 decisionTimeoutMs = decisionTimeout.toMillis(),
             )
@@ -100,7 +102,7 @@ class OllamaAgentPolicy(
         val request = mapper.createObjectNode().apply {
             put("model", model)
             put("stream", false)
-            put("think", false)
+            put("think", think)
             // Keeps the weights loaded between the moves of a game.
             put("keep_alive", "30m")
             replySchema(putObject("format"))

@@ -50,13 +50,14 @@ class GameConfiguration {
         @Value("\${yacht.llm.base-url:http://127.0.0.1:11434}") llmBaseUrl: String,
         @Value("\${yacht.llm.model:qwen3:8b}") llmModel: String,
         @Value("\${yacht.llm.timeout-ms:30000}") llmTimeoutMs: Long,
+        @Value("\${yacht.llm.think:false}") llmThink: Boolean,
         mapper: JsonMapper,
     ): AgentPolicyPort {
         val mean = MeanDpAgentPolicy.build()
         val ready = listOf(mean, ImitationAgentPolicy.load(), RuleBasedAgentPolicy())
         val llm = if (llmEnabled) {
             val limit = Duration.ofMillis(llmTimeoutMs)
-            listOf(OllamaAgentPolicy(llmModel, OllamaAgentPolicy.HttpTransport(llmBaseUrl, limit), mapper, limit))
+            listOf(OllamaAgentPolicy(llmModel, OllamaAgentPolicy.HttpTransport(llmBaseUrl, limit), mapper, limit, llmThink))
         } else emptyList()
         if (!targetDp) return CombinedAgentPolicy(ready + llm)
         val target = TargetDpAgentPolicy.background()

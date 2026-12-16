@@ -110,7 +110,10 @@ ollama pull qwen3:8b
 
 Choose another model or address with `--yacht.llm.model` and
 `--yacht.llm.base-url`, or turn the agent off with `--yacht.llm.enabled=false`.
-LLM decisions get their own 30-second limit, `--yacht.llm.timeout-ms`. As with
+LLM decisions get their own 30-second limit, `--yacht.llm.timeout-ms`.
+`--yacht.llm.think=true` lets a reasoning model think before it answers. With
+`qwen3:8b` on the MacBook that took one to five minutes a decision, so raise
+the limit with it. As with
 every AI, a timeout, an error or an illegal move is logged and the rule-based
 player moves instead.
 

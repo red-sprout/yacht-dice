@@ -190,6 +190,7 @@ Action regret는 같은 상태에서 같은 목표의 DP가 고른 행동과의 
 | 목록에 나오는 조건 | Ollama가 `--yacht.llm.base-url`(기본 `http://127.0.0.1:11434`)에서 답하고 그 모델을 받아 둠. 15초마다 다시 확인 |
 | policy 버전 | `ollama-llm-1 (qwen3:8b@500a1f067a9f)`. 앞은 프롬프트 버전, 뒤는 모델 이름과 digest 앞 12자리 |
 | 시간 제한 | AI 기본 1초 대신 30초(`--yacht.llm.timeout-ms`). AI 종류마다 따로 제한을 둘 수 있게 `AgentDescriptor.decisionTimeoutMs`를 더함 |
+| 생각 단계 | 기본은 끔. `--yacht.llm.think=true`로 켜면 policy 버전에 `think`가 붙음. `qwen3:8b`에서 시드 `2000001`의 첫 결정 세 개가 229.5초, 300초(5분 제한에 걸려 fallback), 56.3초 걸려 다섯 판 비교는 하지 않음 |
 | 대전형과의 관계 | 대전형은 상대를 다시 두어 보며 수를 고르는데, LLM 자리는 그렇게 다시 둘 수 없어 평균 DP로 근사함 |
 
 MacBook(Apple M5, 32GB)에서 `qwen3:8b`로 시드 `2000001`부터 `2000005`까지 혼자 하는 게임을 API로 한 판씩 두었습니다.
